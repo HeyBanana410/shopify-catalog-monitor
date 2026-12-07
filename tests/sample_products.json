@@ -1,0 +1,21 @@
+{
+  "products": [
+    {
+      "id": 101,
+      "handle": "trail-shell-jacket",
+      "title": "Trail Shell Jacket",
+      "variants": [
+        {"id": 1001, "price": "120.00", "available": true, "inventory_quantity": 12},
+        {"id": 1002, "price": "125.00", "available": true, "inventory_quantity": 4}
+      ]
+    },
+    {
+      "id": 102,
+      "handle": "merino-hiking-sock",
+      "title": "Merino Hiking Sock",
+      "variants": [
+        {"id": 2001, "price": "18.00", "available": true, "inventory_quantity": 8}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "demo_store_01": {
+    "display_name": "Approved Outdoor Gear Shopify Store",
+    "allowed_domain": "www.allbirds.com",
+    "endpoint_path": "/products.json",
+    "currency": "USD",
+    "max_items_per_run": 100
+  }
+}

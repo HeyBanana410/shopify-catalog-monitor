@@ -1,0 +1,170 @@
+"""Safe, allowlisted Shopify public catalog monitor for Apify."""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import json
+import re
+import socket
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+from apify import Actor
+
+BASE_DIR = Path(__file__).resolve().parent
+with (BASE_DIR / "sources_config.json").open(encoding="utf-8") as _f:
+    APPROVED_SOURCES: dict[str, dict[str, Any]] = json.load(_f)
+
+
+class UnsafeRequestError(ValueError):
+    """Raised when a target fails the public-domain safety policy."""
+
+
+def verify_safe_public_domain(domain: str) -> bool:
+    """Require a valid host whose every DNS answer is a global IP address."""
+    if not isinstance(domain, str) or not domain or domain.strip() != domain:
+        raise UnsafeRequestError("Invalid domain")
+    if any(c in domain for c in "/\\@:#") or domain in {".", ".."}:
+        raise UnsafeRequestError("Expected a hostname, not a URL or address with a port")
+    try:
+        answers = socket.getaddrinfo(domain, 443, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as exc:
+        raise UnsafeRequestError("Domain did not resolve") from exc
+    if not answers:
+        raise UnsafeRequestError("Domain did not resolve")
+    for answer in answers:
+        try:
+            address = ipaddress.ip_address(answer[4][0].split("%", 1)[0])
+        except ValueError as exc:
+            raise UnsafeRequestError("DNS returned an invalid address") from exc
+        if not address.is_global:
+            raise UnsafeRequestError("Non-public IP address rejected")
+    return True
+
+
+def _valid_currency(currency: str) -> bool:
+    return isinstance(currency, str) and bool(re.fullmatch(r"[A-Z]{3}", currency))
+
+
+def parse_and_validate_products(
+    raw_data: dict[str, Any], source_id: str, currency: str,
+    target_handles: list[str] | None, prev_snapshot: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Validate Shopify /products.json payload and calculate per-product deltas."""
+    if source_id not in APPROVED_SOURCES:
+        raise ValueError("source_id is not allowlisted")
+    if not _valid_currency(currency):
+        raise ValueError("Invalid ISO-style currency code")
+    products = raw_data.get("products") if isinstance(raw_data, dict) else None
+    if not isinstance(products, list):
+        raise ValueError("Expected a Shopify products array")
+    prev_snapshot = prev_snapshot or {}
+    wanted = set(target_handles or [])
+    results: list[dict[str, Any]] = []
+    for product in products:
+        if not isinstance(product, dict):
+            continue
+        handle = product.get("handle")
+        title = product.get("title")
+        if not isinstance(handle, str) or not handle or (wanted and handle not in wanted):
+            continue
+        if not isinstance(title, str) or len(title.strip()) < 2:
+            continue
+        variants = product.get("variants")
+        if not isinstance(variants, list) or not variants:
+            continue
+        valid_variants = []
+        for variant in variants:
+            if not isinstance(variant, dict):
+                continue
+            try:
+                price = float(variant.get("price"))
+            except (TypeError, ValueError):
+                continue
+            if not 0 < price <= 1_000_000:
+                continue
+            variant_currency = variant.get("currency", currency)
+            if not _valid_currency(variant_currency) or variant_currency != currency:
+                continue
+            qty = variant.get("inventory_quantity", 0)
+            if isinstance(qty, bool) or not isinstance(qty, (int, float)) or qty < 0:
+                qty = 0
+            valid_variants.append({"id": variant.get("id"), "price": price,
+                                   "available": bool(variant.get("available", qty > 0)),
+                                   "inventory_quantity": int(qty)})
+        if not valid_variants:
+            continue
+        price = min(v["price"] for v in valid_variants)
+        available = any(v["available"] for v in valid_variants)
+        old = prev_snapshot.get(handle)
+        if old is None:
+            change = "new_arrival"
+        elif old.get("available", False) is False and available:
+            change = "restock"
+        elif old.get("available", False) and not available:
+            change = "out_of_stock"
+        elif price < float(old.get("price", price)):
+            change = "price_drop"
+        elif price > float(old.get("price", price)):
+            change = "price_increase"
+        else:
+            change = "unchanged"
+        results.append({"source_id": source_id, "handle": handle, "title": title.strip(),
+                        "price": price, "currency": currency, "available": available,
+                        "variants": valid_variants, "change_type": change})
+    return results
+
+
+async def _fetch_products(source: dict[str, Any], use_proxy: bool) -> dict[str, Any]:
+    domain = source["allowed_domain"]
+    verify_safe_public_domain(domain)
+    proxy_url = None
+    if use_proxy:
+        proxy_configuration = await Actor.create_proxy_configuration()
+        if proxy_configuration is None:
+            raise RuntimeError("Apify Proxy was requested but is unavailable")
+        proxy_url = await proxy_configuration.new_url()
+    url = f"https://{domain}{source['endpoint_path']}"
+    async with httpx.AsyncClient(proxy=proxy_url, timeout=20.0, follow_redirects=False) as client:
+        response = await client.get(url, headers={"Accept": "application/json"})
+        if response.status_code in {301, 302, 307, 308}:
+            raise UnsafeRequestError("Redirects are blocked by the safety policy")
+        response.raise_for_status()
+        return response.json()
+
+
+async def main() -> None:
+    async with Actor:
+        user_input = await Actor.get_input() or {}
+        source_id = user_input.get("source_id", "demo_store_01")
+        if source_id not in APPROVED_SOURCES:
+            raise ValueError("source_id is not allowlisted")
+        source = APPROVED_SOURCES[source_id]
+        # Internal canary flag is intentionally omitted from the public input schema.
+        is_canary = bool(user_input.get("is_canary", False))
+        handles = user_input.get("product_handles", [])
+        if not isinstance(handles, list) or any(not isinstance(h, str) for h in handles):
+            raise ValueError("product_handles must be an array of strings")
+        raw = await _fetch_products(source, bool(user_input.get("use_proxy", False)))
+        products = parse_and_validate_products(raw, source_id, source["currency"],
+                                               handles, await _load_snapshot(source_id))
+        products = products[:int(source["max_items_per_run"])]
+        snapshot_store = await Actor.open_key_value_store(name=f"snapshot-{source_id}")
+        state = {p["handle"]: {"price": p["price"], "available": p["available"]} for p in products}
+        await snapshot_store.set_value("latest_state", state)
+        for item in products:
+            await Actor.push_data(item)
+            if not is_canary:
+                await Actor.charge(event_name="item-checked", count=1)
+
+
+async def _load_snapshot(source_id: str) -> dict[str, Any]:
+    store = await Actor.open_key_value_store(name=f"snapshot-{source_id}")
+    value = await store.get_value("latest_state")
+    return value if isinstance(value, dict) else {}
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

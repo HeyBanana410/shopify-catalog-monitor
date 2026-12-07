@@ -1,0 +1,9 @@
+{
+  "actorSpecification": 1,
+  "name": "approved-shopify-catalog-monitor",
+  "title": "Approved Shopify Catalog, Price & Restock Delta Monitor (MCP Ready)",
+  "version": "1.0.0",
+  "buildTag": "latest",
+  "input": "./input_schema.json",
+  "dockerfile": "../Dockerfile"
+}

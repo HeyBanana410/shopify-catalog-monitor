@@ -1,0 +1,79 @@
+name: Autonomous Shopify Monitor Ops
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  monitor-and-heal:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run canary monitor
+        id: canary
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          APIFY_ACTOR_ID: ${{ secrets.APIFY_ACTOR_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python canary_monitor.py
+
+      - name: Save operations state
+        if: always() && hashFiles('ops_state.json') != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ops_state.json
+          git diff --cached --quiet || git commit -m "chore(ops): update canary state"
+          git push origin HEAD:main
+
+      - name: Run AI parser fixer
+        if: steps.canary.outputs.needs_heal == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python ai_fixer.py
+
+      - name: Run regression tests
+        if: steps.canary.outputs.needs_heal == 'true'
+        run: pytest -q
+
+      - name: Commit and push verified repair
+        if: steps.canary.outputs.needs_heal == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add main.py
+          git diff --cached --quiet && { echo "No parser changes to commit"; exit 1; }
+          git commit -m "fix(auto): self-healed and verified by pytest"
+          git push origin HEAD:main
+
+      - name: Notify successful repair
+        if: steps.canary.outputs.needs_heal == 'true' && success()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            python - <<'PY'
+          import os, requests
+          requests.post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendMessage", json={"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": f"Automatic parser repair passed pytest and was pushed to main: {os.environ['GITHUB_REPOSITORY']}"}, timeout=20).raise_for_status()
+          PY
+          fi

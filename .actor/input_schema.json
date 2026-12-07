@@ -1,0 +1,28 @@
+{
+  "title": "Approved Shopify Catalog Monitor",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "source_id": {
+      "title": "Approved source",
+      "type": "string",
+      "description": "Identifier of an approved public Shopify catalog.",
+      "default": "demo_store_01"
+    },
+    "product_handles": {
+      "title": "Product handles",
+      "type": "array",
+      "description": "Optional Shopify product handles to monitor. An empty list checks the approved catalog.",
+      "editor": "stringList",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "use_proxy": {
+      "title": "Use Apify proxy",
+      "type": "boolean",
+      "description": "Route the request through Apify Proxy.",
+      "default": false
+    }
+  },
+  "required": ["source_id"]
+}

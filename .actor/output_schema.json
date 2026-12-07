@@ -1,0 +1,12 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "Shopify Catalog Monitor Output",
+  "type": "object",
+  "properties": {
+    "results": {
+      "type": "string",
+      "title": "Catalog, Price & Restock Deltas",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

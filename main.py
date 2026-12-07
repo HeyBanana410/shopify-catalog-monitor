@@ -151,19 +151,31 @@ async def main() -> None:
         products = parse_and_validate_products(raw, source_id, source["currency"],
                                                handles, await _load_snapshot(source_id))
         products = products[:int(source["max_items_per_run"])]
-        snapshot_store = await Actor.open_key_value_store(name=f"snapshot-{source_id}")
         state = {p["handle"]: {"price": p["price"], "available": p["available"]} for p in products}
-        await snapshot_store.set_value("latest_state", state)
+        await _save_snapshot(source_id, state)
         for item in products:
             await Actor.push_data(item)
             if not is_canary:
                 await Actor.charge(event_name="item-checked", count=1)
 
 
+async def _get_snapshot_store(source_id: str):
+    """Use the per-source store when permitted, otherwise fall back to default."""
+    try:
+        return await Actor.open_key_value_store(name=f"snapshot-{source_id}")
+    except Exception:
+        return await Actor.open_key_value_store()
+
+
 async def _load_snapshot(source_id: str) -> dict[str, Any]:
-    store = await Actor.open_key_value_store(name=f"snapshot-{source_id}")
-    value = await store.get_value("latest_state")
+    store = await _get_snapshot_store(source_id)
+    value = await store.get_value(f"snapshot-{source_id}")
     return value if isinstance(value, dict) else {}
+
+
+async def _save_snapshot(source_id: str, snapshot: dict[str, Any]) -> None:
+    store = await _get_snapshot_store(source_id)
+    await store.set_value(f"snapshot-{source_id}", snapshot)
 
 
 if __name__ == "__main__":

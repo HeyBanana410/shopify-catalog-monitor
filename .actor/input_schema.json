@@ -1,26 +1,28 @@
 {
-  "title": "Approved Shopify Catalog Monitor",
+  "title": "Shopify Catalog Monitor Input",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
     "source_id": {
-      "title": "Approved source",
+      "title": "Approved Store ID",
       "type": "string",
-      "description": "Identifier of an approved public Shopify catalog.",
-      "default": "demo_store_01"
+      "description": "Whitelisted store identifier from sources_config.json",
+      "editor": "textfield",
+      "default": "demo_store_01",
+      "prefill": "demo_store_01"
     },
     "product_handles": {
-      "title": "Product handles",
+      "title": "Product Handles (Optional)",
       "type": "array",
-      "description": "Optional Shopify product handles to monitor. An empty list checks the approved catalog.",
+      "description": "Specific Shopify product handles to monitor. Leave empty to scan the full catalog.",
       "editor": "stringList",
-      "items": { "type": "string" },
       "default": []
     },
     "use_proxy": {
-      "title": "Use Apify proxy",
+      "title": "Use Apify Proxy",
       "type": "boolean",
-      "description": "Route the request through Apify Proxy.",
+      "description": "Enable Apify proxy if needed (disabled by default to minimize cost).",
+      "editor": "checkbox",
       "default": false
     }
   },

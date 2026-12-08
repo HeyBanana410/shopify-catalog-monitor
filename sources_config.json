@@ -33,5 +33,19 @@
     "endpoint_path": "/products.json",
     "currency": "USD",
     "max_items_per_run": 100
+  },
+  "wildflower_cases": {
+    "display_name": "Wildflower Cases",
+    "allowed_domain": "wildflowercases.com",
+    "endpoint_path": "/products.json",
+    "currency": "USD",
+    "max_items_per_run": 100
+  },
+  "concepts": {
+    "display_name": "Concepts",
+    "allowed_domain": "cncpts.com",
+    "endpoint_path": "/products.json",
+    "currency": "USD",
+    "max_items_per_run": 100
   }
 }

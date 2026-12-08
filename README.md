@@ -33,6 +33,8 @@ The allowlist contains the default Allbirds demo source and additional popular s
 | Fenty Beauty | Beauty & personal care | `fenty_beauty` |
 | Frank Body | Beauty & personal care | `frank_body` |
 | Parachute Home | Home & bedding | `parachute_home` |
+| Wildflower Cases | Phone accessories | `wildflower_cases` |
+| Concepts | Sneakers & streetwear | `concepts` |
 
 ## Output
 

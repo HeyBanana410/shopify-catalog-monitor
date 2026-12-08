@@ -6,7 +6,7 @@
     "source_id": {
       "title": "Approved Store ID",
       "type": "string",
-      "description": "Enter a verified store ID from sources_config.json. The allowlist includes popular Shopify brands listed in the README.",
+      "description": "Enter a store ID from the Supported Shopify Brands & Store IDs table in the README, such as wildflower_cases or concepts. The default is demo_store_01 (Allbirds).",
       "editor": "textfield",
       "default": "demo_store_01",
       "prefill": "demo_store_01"

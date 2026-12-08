@@ -1,0 +1,80 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {
+      "source_id": {
+        "type": "string",
+        "description": "Identifier of the approved Shopify store."
+      },
+      "handle": {
+        "type": "string",
+        "description": "Shopify product handle."
+      },
+      "title": {
+        "type": "string",
+        "description": "Product title with surrounding whitespace removed."
+      },
+      "price": {
+        "type": "number",
+        "description": "Lowest price among validated variants."
+      },
+      "currency": {
+        "type": "string",
+        "description": "Three-letter currency code configured for the store."
+      },
+      "available": {
+        "type": "boolean",
+        "description": "Whether at least one validated variant is available."
+      },
+      "variants": {
+        "type": "array",
+        "description": "Validated Shopify variants for the product.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": ["number", "string", "boolean", "array", "object", "null"],
+              "description": "Variant identifier copied from Shopify without type conversion. Null when Shopify omits it or supplies null."
+            },
+            "price": {
+              "type": "number",
+              "description": "Variant price in the store currency."
+            },
+            "available": {
+              "type": "boolean",
+              "description": "Variant availability, inferred from positive inventory when Shopify omits availability."
+            },
+            "inventory_quantity": {
+              "type": "integer",
+              "description": "Variant inventory quantity converted to an integer. Defaults to zero when missing or invalid."
+            }
+          },
+          "required": ["id", "price", "available", "inventory_quantity"]
+        }
+      },
+      "change_type": {
+        "type": "string",
+        "enum": ["new_arrival", "restock", "out_of_stock", "price_drop", "price_increase", "unchanged"],
+        "description": "Product change compared with the previous snapshot. Availability changes take precedence over price changes."
+      }
+    },
+    "required": ["source_id", "handle", "title", "price", "currency", "available", "variants", "change_type"]
+  },
+  "views": {
+    "overview": {
+      "title": "Overview",
+      "transformation": {
+        "fields": ["source_id", "handle", "title", "price", "currency", "available", "change_type"]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "price": { "format": "number" },
+          "available": { "format": "boolean" }
+        }
+      }
+    }
+  }
+}

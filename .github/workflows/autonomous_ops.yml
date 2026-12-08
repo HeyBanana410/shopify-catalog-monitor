@@ -6,9 +6,11 @@ on:
       - main
     paths-ignore:
       - ops_state.json
-  schedule:
-    - cron: "23 */6 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: autonomous-shopify-monitor-ops
+  cancel-in-progress: false
 
 permissions:
   contents: write

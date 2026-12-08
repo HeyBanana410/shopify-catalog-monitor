@@ -5,5 +5,19 @@
     "endpoint_path": "/products.json",
     "currency": "USD",
     "max_items_per_run": 100
+  },
+  "alo_yoga_store": {
+    "display_name": "Alo Yoga",
+    "allowed_domain": "www.aloyoga.com",
+    "endpoint_path": "/products.json",
+    "currency": "USD",
+    "max_items_per_run": 100
+  },
+  "fenty_beauty": {
+    "display_name": "Fenty Beauty",
+    "allowed_domain": "fentybeauty.com",
+    "endpoint_path": "/products.json",
+    "currency": "USD",
+    "max_items_per_run": 100
   }
 }

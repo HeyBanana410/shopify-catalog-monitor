@@ -22,6 +22,16 @@ Monitor an explicitly approved public Shopify catalog and return validated produ
 
 `source_id` must be present in the repository allowlist. `product_handles` is optional; an empty array checks the approved catalog. `use_proxy` defaults to `false`.
 
+## Supported Shopify Brands & Store IDs
+
+The allowlist contains the default Allbirds demo source and additional popular stores whose public Shopify product endpoints returned valid product data during verification.
+
+| Brand | Category | `source_id` |
+| --- | --- | --- |
+| Allbirds | Apparel & footwear (default demo) | `demo_store_01` |
+| Alo Yoga | Apparel & activewear | `alo_yoga_store` |
+| Fenty Beauty | Beauty & personal care | `fenty_beauty` |
+
 ## Output
 
 One dataset item is emitted for each validated product:

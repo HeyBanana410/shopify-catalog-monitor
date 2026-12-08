@@ -6,7 +6,7 @@
     "source_id": {
       "title": "Approved Store ID",
       "type": "string",
-      "description": "Whitelisted store identifier from sources_config.json",
+      "description": "Enter a verified store ID from sources_config.json. The allowlist includes popular Shopify brands listed in the README.",
       "editor": "textfield",
       "default": "demo_store_01",
       "prefill": "demo_store_01"

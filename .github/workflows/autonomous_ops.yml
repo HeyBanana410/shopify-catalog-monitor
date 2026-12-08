@@ -1,6 +1,11 @@
 name: Autonomous Shopify Monitor Ops
 
 on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - ops_state.json
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:
@@ -63,6 +68,13 @@ jobs:
           git diff --cached --quiet && { echo "No parser changes to commit"; exit 1; }
           git commit -m "fix(auto): self-healed and verified by pytest"
           git push origin HEAD:main
+
+      - name: Sync beta tag after verified repair
+        if: steps.canary.outputs.needs_heal == 'true' && success()
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          APIFY_ACTOR_ID: ${{ secrets.APIFY_ACTOR_ID }}
+        run: python -c "from canary_monitor import sync_beta_tag_to_latest; sync_beta_tag_to_latest()"
 
       - name: Notify successful repair
         if: steps.canary.outputs.needs_heal == 'true' && success()

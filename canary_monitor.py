@@ -45,6 +45,60 @@ def telegram(text):
             print(f"Telegram notification failed: {exc}", file=sys.stderr)
 
 
+def sync_beta_tag_to_latest(token=None, actor_id=None):
+    """Move the beta tag to the preferred successful build without dropping other tags."""
+    token = token or os.getenv("APIFY_TOKEN")
+    actor_id = actor_id or os.getenv("APIFY_ACTOR_ID")
+    if not token or not actor_id:
+        print("[WARN] Cannot sync beta tag: APIFY_TOKEN or APIFY_ACTOR_ID is missing.", file=sys.stderr)
+        return False
+
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    actor_url = f"{API}/actors/{actor_id}"
+    try:
+        actor_response = requests.get(actor_url, headers=headers, timeout=30)
+        actor_response.raise_for_status()
+        actor_data = actor_response.json().get("data") or {}
+        tagged_builds = dict(actor_data.get("taggedBuilds") or {})
+
+        builds_response = requests.get(
+            f"{API}/actors/{actor_id}/builds",
+            headers=headers,
+            params={"limit": 10, "desc": "true"},
+            timeout=30,
+        )
+        builds_response.raise_for_status()
+        builds_data = builds_response.json().get("data") or {}
+        builds = builds_data.get("items") or []
+        successful = [build for build in builds if build.get("status") == "SUCCEEDED"]
+        latest_build_id = (tagged_builds.get("latest") or {}).get("buildId")
+        target = next((build for build in successful if build.get("id") == latest_build_id), None)
+        if target is None and successful:
+            target = successful[0]
+        if target is None or not target.get("id"):
+            print("[WARN] Cannot sync beta tag: no successful build was found.", file=sys.stderr)
+            return False
+
+        target_build_id = target["id"]
+        if (tagged_builds.get("beta") or {}).get("buildId") == target_build_id:
+            print(f"[INFO] Beta tag already points to build {target.get('buildNumber', 'unknown')} ({target_build_id}).")
+            return True
+
+        tagged_builds["beta"] = {"buildId": target_build_id}
+        update_response = requests.put(
+            actor_url,
+            headers=headers,
+            json={"taggedBuilds": tagged_builds},
+            timeout=30,
+        )
+        update_response.raise_for_status()
+        print(f"[INFO] Synced beta tag to build {target.get('buildNumber', 'unknown')} ({target_build_id})")
+        return True
+    except Exception as exc:
+        print(f"[WARN] Could not sync beta tag: {exc}", file=sys.stderr)
+        return False
+
+
 def run_canary(token, actor_id):
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     response = requests.post(f"{API}/acts/{actor_id}/runs?build=beta",
@@ -82,6 +136,7 @@ def main():
     if not token:
         print("APIFY_TOKEN is missing", file=sys.stderr)
         return 1
+    sync_beta_tag_to_latest(token, actor_id)
     repository = os.getenv("GITHUB_REPOSITORY", "unknown repository")
     state = read_state()
     now = datetime.now(timezone.utc)

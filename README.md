@@ -31,6 +31,8 @@ The allowlist contains the default Allbirds demo source and additional popular s
 | Allbirds | Apparel & footwear (default demo) | `demo_store_01` |
 | Alo Yoga | Apparel & activewear | `alo_yoga_store` |
 | Fenty Beauty | Beauty & personal care | `fenty_beauty` |
+| Frank Body | Beauty & personal care | `frank_body` |
+| Parachute Home | Home & bedding | `parachute_home` |
 
 ## Output
 

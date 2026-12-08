@@ -19,5 +19,19 @@
     "endpoint_path": "/products.json",
     "currency": "USD",
     "max_items_per_run": 100
+  },
+  "frank_body": {
+    "display_name": "Frank Body",
+    "allowed_domain": "frankbody.com",
+    "endpoint_path": "/products.json",
+    "currency": "USD",
+    "max_items_per_run": 100
+  },
+  "parachute_home": {
+    "display_name": "Parachute Home",
+    "allowed_domain": "parachutehome.com",
+    "endpoint_path": "/products.json",
+    "currency": "USD",
+    "max_items_per_run": 100
   }
 }

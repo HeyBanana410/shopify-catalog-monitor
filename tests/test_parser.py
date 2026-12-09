@@ -1,8 +1,10 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+import main
 from main import UnsafeRequestError, parse_and_validate_products, verify_safe_public_domain
 
 
@@ -37,3 +39,73 @@ def test_rejects_private_ip():
 def test_rejects_unlisted_source(sample):
     with pytest.raises(ValueError):
         parse_and_validate_products(sample, "attacker", "USD", [], {})
+
+
+def test_discount_uses_each_variant_and_matches_product_price(sample):
+    cheapest, other = sample["products"][0]["variants"]
+    cheapest.update(price="75.00", compare_at_price="100.00")
+    other["compare_at_price"] = "150.127"
+
+    product, _ = parse_and_validate_products(sample, "demo_store_01", "USD", [], {})
+    cheapest, other = product["variants"]
+    assert product["price"] == 75.0
+    assert product["discount_amount"] == cheapest["discount_amount"] == 25.0
+    assert product["discount_pct"] == cheapest["discount_pct"] == 25.0
+    assert other["discount_amount"] == 25.13
+    assert other["discount_pct"] == 16.7
+
+
+@pytest.mark.parametrize("compare_at_price", [None, "", "invalid", "120.00", "100.00", "inf", "nan", 10**400])
+def test_no_discount_on_cheapest_variant(sample, compare_at_price):
+    cheapest, other = sample["products"][0]["variants"]
+    cheapest["compare_at_price"] = compare_at_price
+    other["compare_at_price"] = "150.00"
+
+    product, missing_compare_at = parse_and_validate_products(sample, "demo_store_01", "USD", [], {})
+    for row in (product, product["variants"][0], missing_compare_at, missing_compare_at["variants"][0]):
+        assert row["discount_amount"] is None
+        assert row["discount_pct"] is None
+    assert product["variants"][1]["discount_amount"] == 25.0
+
+
+@pytest.mark.parametrize(("published_at", "created_at", "expected"), [
+    ("2026-12-08T23:30:00-05:00", "2026-12-02T00:00:00Z", 0),
+    ("2026-12-09T00:30:00+08:00", None, 1),
+    (None, "2026-12-02T00:00:00Z", 7),
+    ("invalid", "2026-12-06T23:30:00", 3),
+    ([], None, None),
+    (None, "", None),
+])
+def test_listing_age_uses_utc_dates_and_falls_back_to_creation(sample, monkeypatch, published_at, created_at, expected):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            assert tz is timezone.utc
+            return cls(2026, 12, 9, tzinfo=tz)
+
+    monkeypatch.setattr(main, "datetime", FixedDatetime)
+    sample["products"][0].update(published_at=published_at, created_at=created_at)
+
+    product, missing_dates = parse_and_validate_products(sample, "demo_store_01", "USD", [], {})
+    assert product["days_since_published"] == expected
+    assert missing_dates["days_since_published"] is None
+
+
+def test_stock_counts_include_only_validated_variants(sample):
+    sample["products"][0]["variants"].extend([
+        {"price": "130.00", "available": False, "inventory_quantity": 5},
+        {"price": "130.00", "available": None, "inventory_quantity": 5},
+        {"price": "130.00", "inventory_quantity": None},
+        {"price": "130.00", "inventory_quantity": 3},
+        {"price": "130.00", "inventory_quantity": float("inf")},
+        {"price": None, "available": True},
+        None,
+    ])
+    sample["products"][1]["variants"] = [{"price": "18.00", "available": False}]
+    sample["products"].append({"handle": "missing-variants", "title": "Missing variants", "variants": None})
+
+    product, out_of_stock = parse_and_validate_products(sample, "demo_store_01", "USD", [], {})
+    assert product["in_stock_variants_count"] == 3
+    assert product["total_variants_count"] == 7
+    assert out_of_stock["in_stock_variants_count"] == 0
+    assert out_of_stock["total_variants_count"] == 1

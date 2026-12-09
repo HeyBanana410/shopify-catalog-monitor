@@ -49,6 +49,14 @@
             "inventory_quantity": {
               "type": "integer",
               "description": "Variant inventory quantity converted to an integer. Defaults to zero when missing or invalid."
+            },
+            "discount_amount": {
+              "type": ["number", "null"],
+              "description": "Amount below the variant's compare-at price in the store currency, rounded to two decimal places. Null without a discount."
+            },
+            "discount_pct": {
+              "type": ["number", "null"],
+              "description": "Percentage below the variant's compare-at price, rounded to one decimal place. Null without a discount."
             }
           },
           "required": ["id", "price", "available", "inventory_quantity"]
@@ -58,6 +66,26 @@
         "type": "string",
         "enum": ["new_arrival", "restock", "out_of_stock", "price_drop", "price_increase", "unchanged"],
         "description": "Product change compared with the previous snapshot. Availability changes take precedence over price changes."
+      },
+      "discount_amount": {
+        "type": ["number", "null"],
+        "description": "Discount amount for the variant that determines the product price. Null without a discount."
+      },
+      "discount_pct": {
+        "type": ["number", "null"],
+        "description": "Discount percentage for the variant that determines the product price. Null without a discount."
+      },
+      "days_since_published": {
+        "type": ["integer", "null"],
+        "description": "UTC calendar days since publication, falling back to creation. Null when neither timestamp is usable."
+      },
+      "in_stock_variants_count": {
+        "type": "integer",
+        "description": "Number of validated variants marked available."
+      },
+      "total_variants_count": {
+        "type": "integer",
+        "description": "Number of validated variants for the product."
       }
     },
     "required": ["source_id", "handle", "title", "price", "currency", "available", "variants", "change_type"]
@@ -66,13 +94,18 @@
     "overview": {
       "title": "Overview",
       "transformation": {
-        "fields": ["source_id", "handle", "title", "price", "currency", "available", "change_type"]
+        "fields": ["source_id", "handle", "title", "price", "currency", "available", "change_type", "discount_pct", "discount_amount", "days_since_published", "in_stock_variants_count", "total_variants_count"]
       },
       "display": {
         "component": "table",
         "properties": {
           "price": { "format": "number" },
-          "available": { "format": "boolean" }
+          "available": { "format": "boolean" },
+          "discount_pct": { "format": "number" },
+          "discount_amount": { "format": "number" },
+          "days_since_published": { "format": "number" },
+          "in_stock_variants_count": { "format": "number" },
+          "total_variants_count": { "format": "number" }
         }
       }
     }

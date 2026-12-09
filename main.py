@@ -6,6 +6,8 @@ import ipaddress
 import json
 import re
 import socket
+from datetime import date, datetime, timezone
+from math import isfinite
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -48,6 +50,34 @@ def _valid_currency(currency: str) -> bool:
     return isinstance(currency, str) and bool(re.fullmatch(r"[A-Z]{3}", currency))
 
 
+def _discount_metrics(price: float, compare_at_price: Any) -> tuple[float | None, float | None]:
+    if isinstance(compare_at_price, bool):
+        return None, None
+    try:
+        original_price = float(compare_at_price)
+    except (TypeError, ValueError, OverflowError):
+        return None, None
+    if not isfinite(original_price) or original_price <= price:
+        return None, None
+    amount = original_price - price
+    return round(amount, 2), round(amount / original_price * 100, 1)
+
+
+def _days_since_published(product: dict[str, Any], today: date) -> int | None:
+    for field in ("published_at", "created_at"):
+        value = product.get(field)
+        if not isinstance(value, str):
+            continue
+        try:
+            timestamp = datetime.fromisoformat(value.strip())
+            if timestamp.tzinfo is not None:
+                timestamp = timestamp.astimezone(timezone.utc)
+        except (ValueError, OverflowError):
+            continue
+        return (today - timestamp.date()).days
+    return None
+
+
 def parse_and_validate_products(
     raw_data: dict[str, Any], source_id: str, currency: str,
     target_handles: list[str] | None, prev_snapshot: dict[str, Any] | None,
@@ -62,6 +92,7 @@ def parse_and_validate_products(
         raise ValueError("Expected a Shopify products array")
     prev_snapshot = prev_snapshot or {}
     wanted = set(target_handles or [])
+    today = datetime.now(timezone.utc).date()
     results: list[dict[str, Any]] = []
     for product in products:
         if not isinstance(product, dict):
@@ -81,7 +112,7 @@ def parse_and_validate_products(
                 continue
             try:
                 price = float(variant.get("price"))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
             if not 0 < price <= 1_000_000:
                 continue
@@ -91,13 +122,19 @@ def parse_and_validate_products(
             qty = variant.get("inventory_quantity", 0)
             if isinstance(qty, bool) or not isinstance(qty, (int, float)) or qty < 0:
                 qty = 0
+            if isinstance(qty, float) and not isfinite(qty):
+                qty = 0
+            discount_amount, discount_pct = _discount_metrics(price, variant.get("compare_at_price"))
             valid_variants.append({"id": variant.get("id"), "price": price,
                                    "available": bool(variant.get("available", qty > 0)),
-                                   "inventory_quantity": int(qty)})
+                                   "inventory_quantity": int(qty),
+                                   "discount_amount": discount_amount, "discount_pct": discount_pct})
         if not valid_variants:
             continue
-        price = min(v["price"] for v in valid_variants)
-        available = any(v["available"] for v in valid_variants)
+        lowest_price_variant = min(valid_variants, key=lambda variant: variant["price"])
+        price = lowest_price_variant["price"]
+        in_stock_variants_count = sum(v["available"] for v in valid_variants)
+        available = in_stock_variants_count > 0
         old = prev_snapshot.get(handle)
         if old is None:
             change = "new_arrival"
@@ -113,7 +150,12 @@ def parse_and_validate_products(
             change = "unchanged"
         results.append({"source_id": source_id, "handle": handle, "title": title.strip(),
                         "price": price, "currency": currency, "available": available,
-                        "variants": valid_variants, "change_type": change})
+                        "variants": valid_variants, "change_type": change,
+                        "discount_amount": lowest_price_variant["discount_amount"],
+                        "discount_pct": lowest_price_variant["discount_pct"],
+                        "days_since_published": _days_since_published(product, today),
+                        "in_stock_variants_count": in_stock_variants_count,
+                        "total_variants_count": len(valid_variants)})
     return results
 
 

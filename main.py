@@ -81,6 +81,9 @@ def _days_since_published(product: dict[str, Any], today: date) -> int | None:
 def parse_and_validate_products(
     raw_data: dict[str, Any], source_id: str, currency: str,
     target_handles: list[str] | None, prev_snapshot: dict[str, Any] | None,
+    min_price: float | None = None, max_price: float | None = None,
+    only_discounted: bool = False, max_days_since_published: int | None = None,
+    include_tags: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Validate Shopify /products.json payload and calculate per-product deltas."""
     if source_id not in APPROVED_SOURCES:
@@ -92,6 +95,7 @@ def parse_and_validate_products(
         raise ValueError("Expected a Shopify products array")
     prev_snapshot = prev_snapshot or {}
     wanted = set(target_handles or [])
+    included_tags = {tag.strip().casefold() for tag in (include_tags or []) if isinstance(tag, str)}
     today = datetime.now(timezone.utc).date()
     results: list[dict[str, Any]] = []
     for product in products:
@@ -103,6 +107,16 @@ def parse_and_validate_products(
             continue
         if not isinstance(title, str) or len(title.strip()) < 2:
             continue
+        if included_tags:
+            raw_tags = product.get("tags", [])
+            if isinstance(raw_tags, str):
+                product_tags = {tag.strip().casefold() for tag in raw_tags.split(",") if tag.strip()}
+            elif isinstance(raw_tags, list):
+                product_tags = {tag.strip().casefold() for tag in raw_tags if isinstance(tag, str) and tag.strip()}
+            else:
+                product_tags = set()
+            if not included_tags.intersection(product_tags):
+                continue
         variants = product.get("variants")
         if not isinstance(variants, list) or not variants:
             continue
@@ -129,12 +143,24 @@ def parse_and_validate_products(
                                    "available": bool(variant.get("available", qty > 0)),
                                    "inventory_quantity": int(qty),
                                    "discount_amount": discount_amount, "discount_pct": discount_pct})
+        valid_variants = [
+            variant for variant in valid_variants
+            if (min_price is None or variant["price"] >= min_price)
+            and (max_price is None or variant["price"] <= max_price)
+        ]
         if not valid_variants:
             continue
         lowest_price_variant = min(valid_variants, key=lambda variant: variant["price"])
         price = lowest_price_variant["price"]
         in_stock_variants_count = sum(v["available"] for v in valid_variants)
         available = in_stock_variants_count > 0
+        discount_pct = lowest_price_variant["discount_pct"]
+        days_since_published = _days_since_published(product, today)
+        if only_discounted and (discount_pct is None or discount_pct <= 0):
+            continue
+        if (max_days_since_published is not None
+                and (days_since_published is None or days_since_published > max_days_since_published)):
+            continue
         old = prev_snapshot.get(handle)
         if old is None:
             change = "new_arrival"
@@ -153,7 +179,7 @@ def parse_and_validate_products(
                         "variants": valid_variants, "change_type": change,
                         "discount_amount": lowest_price_variant["discount_amount"],
                         "discount_pct": lowest_price_variant["discount_pct"],
-                        "days_since_published": _days_since_published(product, today),
+                        "days_since_published": days_since_published,
                         "in_stock_variants_count": in_stock_variants_count,
                         "total_variants_count": len(valid_variants)})
     return results
@@ -189,9 +215,30 @@ async def main() -> None:
         handles = user_input.get("product_handles", [])
         if not isinstance(handles, list) or any(not isinstance(h, str) for h in handles):
             raise ValueError("product_handles must be an array of strings")
+        min_price = user_input.get("min_price")
+        max_price = user_input.get("max_price")
+        for field, value in (("min_price", min_price), ("max_price", max_price)):
+            if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))
+                                      or not isfinite(value) or value < 0):
+                raise ValueError(f"{field} must be a non-negative number or null")
+        only_discounted = user_input.get("only_discounted", False)
+        if not isinstance(only_discounted, bool):
+            raise ValueError("only_discounted must be a boolean")
+        max_days_since_published = user_input.get("max_days_since_published")
+        if (max_days_since_published is not None
+                and (isinstance(max_days_since_published, bool)
+                     or not isinstance(max_days_since_published, int))):
+            raise ValueError("max_days_since_published must be an integer or null")
+        include_tags = user_input.get("include_tags", [])
+        if not isinstance(include_tags, list) or any(not isinstance(tag, str) for tag in include_tags):
+            raise ValueError("include_tags must be an array of strings")
         raw = await _fetch_products(source, bool(user_input.get("use_proxy", False)))
         products = parse_and_validate_products(raw, source_id, source["currency"],
-                                               handles, await _load_snapshot(source_id))
+                                               handles, await _load_snapshot(source_id),
+                                               min_price=min_price, max_price=max_price,
+                                               only_discounted=only_discounted,
+                                               max_days_since_published=max_days_since_published,
+                                               include_tags=include_tags)
         products = products[:int(source["max_items_per_run"])]
         state = {p["handle"]: {"price": p["price"], "available": p["available"]} for p in products}
         await _save_snapshot(source_id, state)

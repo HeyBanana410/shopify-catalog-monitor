@@ -18,6 +18,44 @@
       "editor": "stringList",
       "default": []
     },
+    "min_price": {
+      "title": "Minimum Price",
+      "type": ["number", "null"],
+      "description": "Keep variants priced at or above this amount.",
+      "editor": "number",
+      "default": null,
+      "minimum": 0
+    },
+    "max_price": {
+      "title": "Maximum Price",
+      "type": ["number", "null"],
+      "description": "Keep variants priced at or below this amount.",
+      "editor": "number",
+      "default": null,
+      "minimum": 0
+    },
+    "only_discounted": {
+      "title": "Only Discounted Products",
+      "type": "boolean",
+      "description": "Keep products whose selected price has an active discount.",
+      "editor": "checkbox",
+      "default": false
+    },
+    "max_days_since_published": {
+      "title": "Maximum Listing Age in Days",
+      "type": ["integer", "null"],
+      "description": "Keep products published within this many days. Only positive values filter results.",
+      "editor": "number",
+      "default": null
+    },
+    "include_tags": {
+      "title": "Include Product Tags",
+      "type": "array",
+      "description": "Keep products matching any listed tag, case-insensitively. Leave empty for all tags.",
+      "editor": "stringList",
+      "default": [],
+      "items": { "type": "string" }
+    },
     "use_proxy": {
       "title": "Use Apify Proxy",
       "type": "boolean",

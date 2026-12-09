@@ -109,3 +109,52 @@ def test_stock_counts_include_only_validated_variants(sample):
     assert product["total_variants_count"] == 7
     assert out_of_stock["in_stock_variants_count"] == 0
     assert out_of_stock["total_variants_count"] == 1
+
+
+def test_price_range_filters_variants_and_products(sample):
+    sample["products"][0]["variants"].extend([
+        {"price": "50.00", "available": True},
+        {"price": "200.00", "available": True},
+    ])
+    products = parse_and_validate_products(sample, "demo_store_01", "USD", [], {}, min_price=100, max_price=125)
+    assert [product["handle"] for product in products] == ["trail-shell-jacket"]
+    assert [variant["price"] for variant in products[0]["variants"]] == [120.0, 125.0]
+    assert products[0]["price"] == 120.0
+
+
+def test_only_discounted_uses_discount_of_selected_price_variant(sample):
+    sample["products"][0]["variants"][1]["compare_at_price"] = "150.00"
+    sample["products"][1]["variants"][0]["compare_at_price"] = "20.00"
+    products = parse_and_validate_products(sample, "demo_store_01", "USD", [], {}, only_discounted=True)
+    assert [product["handle"] for product in products] == ["merino-hiking-sock"]
+
+
+def test_listing_age_threshold_includes_boundary_and_skips_missing_age(sample, monkeypatch):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 9, tzinfo=tz)
+
+    monkeypatch.setattr(main, "datetime", FixedDatetime)
+    sample["products"][0]["published_at"] = "2026-12-02T00:00:00Z"
+    sample["products"][1]["published_at"] = "2026-12-01T00:00:00Z"
+    products = parse_and_validate_products(
+        sample, "demo_store_01", "USD", [], {}, max_days_since_published=7
+    )
+    assert [product["handle"] for product in products] == ["trail-shell-jacket"]
+
+
+def test_include_tags_is_case_insensitive_and_matches_any_tag(sample):
+    sample["products"][0]["tags"] = "Summer, Clearance"
+    sample["products"][1]["tags"] = ["Winter"]
+    products = parse_and_validate_products(
+        sample, "demo_store_01", "USD", [], {}, include_tags=["CLEARANCE", "sale"]
+    )
+    assert [product["handle"] for product in products] == ["trail-shell-jacket"]
+
+
+def test_default_filter_arguments_allow_full_catalog(sample):
+    products = parse_and_validate_products(sample, "demo_store_01", "USD", [], {})
+    assert [product["handle"] for product in products] == [
+        "trail-shell-jacket", "merino-hiking-sock"
+    ]

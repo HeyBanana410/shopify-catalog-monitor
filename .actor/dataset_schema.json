@@ -64,8 +64,8 @@
       },
       "change_type": {
         "type": "string",
-        "enum": ["new_arrival", "restock", "out_of_stock", "price_drop", "price_increase", "unchanged"],
-        "description": "Product change compared with the previous snapshot. Availability changes take precedence over price changes."
+        "enum": ["new_arrival", "restock", "out_of_stock", "price_drop", "price_increase", "unchanged", "new", "price_changed", "stock_changed"],
+        "description": "Existing product delta or stateful cross-run change classification."
       },
       "discount_amount": {
         "type": ["number", "null"],

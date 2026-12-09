@@ -5,8 +5,10 @@ import asyncio
 import ipaddress
 import json
 import re
+import hashlib
 import socket
 from datetime import date, datetime, timezone
+from collections import OrderedDict
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -78,12 +80,62 @@ def _days_since_published(product: dict[str, Any], today: date) -> int | None:
     return None
 
 
+def _product_state(product: dict[str, Any], store_domain: str) -> dict[str, Any]:
+    variants = sorted(
+        ((str(variant.get("id") or product["handle"]), variant["price"], variant["available"])
+         for variant in product["variants"]),
+        key=lambda item: item[0],
+    )
+    fingerprint = json.dumps(
+        {key: value for key, value in product.items() if key != "change_type"},
+        sort_keys=True, default=str, separators=(",", ":"),
+    )
+    return {
+        "price": product["price"],
+        "available": product["available"],
+        "variants": variants,
+        "hash": hashlib.sha256(fingerprint.encode("utf-8")).hexdigest(),
+        "store_domain": store_domain,
+    }
+
+
+def filter_changed_products(products: list[dict[str, Any]], history: dict[str, Any], store_domain: str,
+                             only_emit_changes: bool = True, capacity: int = 50_000
+                             ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Label state changes and retain the newest bounded product history."""
+    records: OrderedDict[str, Any] = OrderedDict(history if isinstance(history, dict) else {})
+    emitted: list[dict[str, Any]] = []
+    for product in products:
+        key = f"{store_domain}:{product.get('id') or product['handle']}"
+        current = _product_state(product, store_domain)
+        previous = records.get(key)
+        if previous is None:
+            change = "new"
+        elif previous.get("price") != current["price"]:
+            change = "price_changed"
+        elif previous.get("available") != current["available"] or previous.get("variants") != current["variants"]:
+            change = "stock_changed"
+        elif previous.get("hash") != current["hash"]:
+            change = "stock_changed"
+        else:
+            change = "unchanged"
+        product["change_type"] = change
+        records.pop(key, None)
+        records[key] = current
+        if not only_emit_changes or change != "unchanged":
+            emitted.append(product)
+    while len(records) > capacity:
+        records.popitem(last=False)
+    return emitted, dict(records)
+
+
 def parse_and_validate_products(
     raw_data: dict[str, Any], source_id: str, currency: str,
     target_handles: list[str] | None, prev_snapshot: dict[str, Any] | None,
     min_price: float | None = None, max_price: float | None = None,
     only_discounted: bool = False, max_days_since_published: int | None = None,
     include_tags: list[str] | None = None,
+    store_domain: str | None = None,
 ) -> list[dict[str, Any]]:
     """Validate Shopify /products.json payload and calculate per-product deltas."""
     if source_id not in APPROVED_SOURCES:
@@ -161,7 +213,7 @@ def parse_and_validate_products(
         if (max_days_since_published is not None
                 and (days_since_published is None or days_since_published > max_days_since_published)):
             continue
-        old = prev_snapshot.get(handle)
+        old = prev_snapshot.get(f"{store_domain}:{product.get('id') or handle}", prev_snapshot.get(handle))
         if old is None:
             change = "new_arrival"
         elif old.get("available", False) is False and available:
@@ -210,6 +262,9 @@ async def main() -> None:
         if source_id not in APPROVED_SOURCES:
             raise ValueError("source_id is not allowlisted")
         source = APPROVED_SOURCES[source_id]
+        only_emit_changes = user_input.get("only_emit_changes", user_input.get("deduplicate_across_runs", True))
+        if not isinstance(only_emit_changes, bool):
+            raise ValueError("only_emit_changes must be a boolean")
         # Internal canary flag is intentionally omitted from the public input schema.
         is_canary = bool(user_input.get("is_canary", False))
         handles = user_input.get("product_handles", [])
@@ -238,11 +293,21 @@ async def main() -> None:
                                                min_price=min_price, max_price=max_price,
                                                only_discounted=only_discounted,
                                                max_days_since_published=max_days_since_published,
-                                               include_tags=include_tags)
+                                               include_tags=include_tags,
+                                               store_domain=source["allowed_domain"])
         products = products[:int(source["max_items_per_run"])]
-        state = {p["handle"]: {"price": p["price"], "available": p["available"]} for p in products}
-        await _save_snapshot(source_id, state)
-        for item in products:
+        state_store = await Actor.open_key_value_store(name="shopify-catalog-state-v1")
+        history = await state_store.get_value("products")
+        emitted, updated_history = filter_changed_products(
+            products, history, source["allowed_domain"], only_emit_changes=only_emit_changes,
+        )
+        await state_store.set_value("products", updated_history)
+        snapshot = {
+            product["handle"]: {"price": product["price"], "available": product["available"]}
+            for product in products
+        }
+        await _save_snapshot(source_id, snapshot)
+        for item in emitted:
             await Actor.push_data(item)
             if not is_canary:
                 await Actor.charge(event_name="item-checked", count=1)

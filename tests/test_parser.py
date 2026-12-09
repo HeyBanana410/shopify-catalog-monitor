@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import main
-from main import UnsafeRequestError, parse_and_validate_products, verify_safe_public_domain
+from main import UnsafeRequestError, filter_changed_products, parse_and_validate_products, verify_safe_public_domain
 
 
 @pytest.fixture
@@ -158,3 +158,31 @@ def test_default_filter_arguments_allow_full_catalog(sample):
     assert [product["handle"] for product in products] == [
         "trail-shell-jacket", "merino-hiking-sock"
     ]
+
+
+def test_cross_run_state_emits_new_then_skips_unchanged(sample):
+    products = parse_and_validate_products(sample, "demo_store_01", "USD", [], {})
+    emitted, history = filter_changed_products(products, {}, "shop.example")
+    assert [item["change_type"] for item in emitted] == ["new", "new"]
+    emitted, history = filter_changed_products(products, history, "shop.example")
+    assert emitted == []
+    assert [item["change_type"] for item in products] == ["unchanged", "unchanged"]
+
+
+def test_cross_run_state_detects_price_and_stock_changes(sample):
+    products = parse_and_validate_products(sample, "demo_store_01", "USD", [], {})
+    _, history = filter_changed_products(products, {}, "shop.example")
+    products[0]["price"] += 1
+    products[1]["available"] = False
+    emitted, _ = filter_changed_products(products, history, "shop.example")
+    assert [product["change_type"] for product in emitted] == ["price_changed", "stock_changed"]
+
+
+def test_cross_run_state_disabled_emits_unchanged_and_caps_history(sample):
+    products = parse_and_validate_products(sample, "demo_store_01", "USD", [], {})
+    _, history = filter_changed_products(products, {}, "shop.example")
+    emitted, _ = filter_changed_products(products, history, "shop.example", only_emit_changes=False)
+    assert len(emitted) == len(products)
+    assert all(product["change_type"] == "unchanged" for product in emitted)
+    _, capped = filter_changed_products(products, {}, "shop.example", capacity=1)
+    assert len(capped) == 1

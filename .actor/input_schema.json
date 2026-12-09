@@ -56,6 +56,13 @@
       "default": [],
       "items": { "type": "string" }
     },
+    "only_emit_changes": {
+      "title": "Only Emit New or Changed Products",
+      "type": "boolean",
+      "description": "Emit and charge only products whose price, stock, or product data changed since the previous run.",
+      "editor": "checkbox",
+      "default": true
+    },
     "use_proxy": {
       "title": "Use Apify Proxy",
       "type": "boolean",

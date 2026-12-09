@@ -102,7 +102,8 @@ def sync_beta_tag_to_latest(token=None, actor_id=None):
 def run_canary(token, actor_id):
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     response = requests.post(f"{API}/acts/{actor_id}/runs?build=beta",
-                             headers=headers, json={"source_id": "demo_store_01", "is_canary": True}, timeout=30)
+                             headers=headers, json={"source_id": "demo_store_01", "is_canary": True,
+                                                    "only_emit_changes": False}, timeout=30)
     response.raise_for_status()
     run = response.json()["data"]
     run_id = run["id"]

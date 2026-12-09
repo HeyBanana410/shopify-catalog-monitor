@@ -1,68 +1,110 @@
-# Approved Shopify Catalog, Price & Restock Delta Monitor
+# Shopify Catalog Monitor
 
-Monitor an explicitly approved public Shopify catalog and return validated product data with changes from the previous run. The Actor is designed for Apify Store Pay-Per-Event billing and MCP discovery and use.
+Shopify Catalog Monitor is a Shopify product scraper and Shopify price & stock tracker for approved public catalogs. It validates product and variant data, detects cross run changes, and publishes structured Dataset items for an Ecommerce competitor monitoring API workflow.
 
-## Highlights
+Use it to monitor competitor product launches, price drops, availability, discounts, and assortment changes through Apify. Requests are restricted to the approved Shopify store IDs in `sources_config.json`.
 
-- Checks only the source IDs and domains declared in `sources_config.json`; callers cannot provide arbitrary URLs.
-- Compares each run with a per-source Key-Value Store snapshot and labels products `new_arrival`, `price_drop`, `price_increase`, `restock`, `out_of_stock`, or `unchanged`.
-- Validates titles, prices and currency before publishing records or charging events.
-- Rejects non-public DNS results and blocks HTTP redirects. Optional Apify Proxy use is explicit.
-- Publishes structured JSON records suitable for downstream MCP AI Agent workflows.
+## Features
 
-## Input
+- Tracks price, availability, variant assortment, product listing age, and discount metrics.
+- Uses a named Apify Key Value Store to detect new products and changes across Actor runs.
+- Filters by variant price range, discount status, product age, product handle, and product tags.
+- Emits and charges only new or changed products by default. Set `only_emit_changes` to `false` for a complete scan.
+- Supports Apify Dataset output for automation and analytics.
+
+## Quick start
+
+Run the Actor with an approved source ID. An empty `product_handles` list monitors the available catalog.
 
 ```json
 {
   "source_id": "demo_store_01",
-  "product_handles": ["trail-shell-jacket"],
-  "use_proxy": false
+  "product_handles": [],
+  "min_price": 50,
+  "max_price": 250,
+  "only_discounted": true,
+  "max_days_since_published": 30,
+  "include_tags": ["new", "sale"],
+  "only_emit_changes": true
 }
 ```
 
-`source_id` must be present in the repository allowlist. `product_handles` is optional; an empty array checks the approved catalog. `use_proxy` defaults to `false`.
+## Input parameters
 
-## Supported Shopify Brands & Store IDs
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `source_id` | string | `demo_store_01` | Required approved store ID. See the store list below. |
+| `product_handles` | string array | `[]` | Optional exact product handles. Empty monitors all available products. |
+| `min_price` | number or null | `null` | Keep variants priced at or above this value. |
+| `max_price` | number or null | `null` | Keep variants priced at or below this value. |
+| `only_discounted` | boolean | `false` | Keep products whose lowest priced matching variant has a valid compare at discount. |
+| `max_days_since_published` | integer or null | `null` | Keep products published within this many days. Missing listing dates do not match. |
+| `include_tags` | string array | `[]` | Keep products matching any listed tag, case insensitively. Empty disables tag filtering. |
+| `only_emit_changes` | boolean | `true` | Emit and charge new or changed products only. `false` emits every matching product. |
+| `deduplicate_across_runs` | boolean | Alias | Legacy alias for `only_emit_changes`, used when `only_emit_changes` is omitted. |
+| `use_proxy` | boolean | `false` | Enable Apify Proxy for catalog requests. |
 
-The allowlist contains the default Allbirds demo source and additional popular stores whose public Shopify product endpoints returned valid product data during verification.
+## Output fields
+
+Each Dataset record describes one product. `variants` contains validated variant records with `id`, `price`, `available`, `inventory_quantity`, `discount_amount`, and `discount_pct`.
+
+| Field | Description |
+| --- | --- |
+| `source_id` | Approved Shopify store ID. |
+| `handle` | Shopify product handle. |
+| `title` | Product title with surrounding whitespace removed. |
+| `price` | Lowest price among variants that pass validation and active price filters. |
+| `currency` | Configured three letter store currency. |
+| `available` | Whether at least one included variant is available. |
+| `variants` | Validated variants with IDs, prices, availability, inventory, and discount metrics. |
+| `change_type` | Existing product delta label or cross run state such as `new`, `price_changed`, `stock_changed`, or `unchanged`. Unchanged records are omitted by default. |
+| `discount_amount` | Discount amount for the variant setting the product price, rounded to two decimals. Null without an active discount. |
+| `discount_pct` | Discount percentage for the selected price variant, rounded to one decimal. Null without an active discount. |
+| `days_since_published` | UTC calendar days since publication, falling back to creation date. Null if no usable timestamp exists. |
+| `in_stock_variants_count` | Count of included variants marked available. |
+| `total_variants_count` | Count of included validated variants. |
+
+## Supported Shopify stores
 
 | Brand | Category | `source_id` |
 | --- | --- | --- |
-| Allbirds | Apparel & footwear (default demo) | `demo_store_01` |
-| Alo Yoga | Apparel & activewear | `alo_yoga_store` |
-| Fenty Beauty | Beauty & personal care | `fenty_beauty` |
-| Frank Body | Beauty & personal care | `frank_body` |
-| Parachute Home | Home & bedding | `parachute_home` |
+| Allbirds | Apparel and footwear | `demo_store_01` |
+| Alo Yoga | Apparel and activewear | `alo_yoga_store` |
+| Fenty Beauty | Beauty and personal care | `fenty_beauty` |
+| Frank Body | Beauty and personal care | `frank_body` |
+| Parachute Home | Home and bedding | `parachute_home` |
 | Wildflower Cases | Phone accessories | `wildflower_cases` |
-| Concepts | Sneakers & streetwear | `concepts` |
+| Concepts | Sneakers and streetwear | `concepts` |
 
-## Output
+## Automation & Competitor Alert Integration
 
-One dataset item is emitted for each validated product:
+In n8n or Make, schedule an Apify Actor run daily with the approved `source_id` and `only_emit_changes: true`. Read the run's default Dataset items, branch on `change_type` such as `new` or `price_changed`, then send a Slack message or append rows to Google Sheets. Include the product title, price, store, and product URL assembled from its approved store domain and handle. Schedule separate runs for each approved store you monitor.
 
-```json
-{
-  "source_id": "demo_store_01",
-  "handle": "trail-shell-jacket",
-  "title": "Trail Shell Jacket",
-  "price": 120.0,
-  "currency": "USD",
-  "available": true,
-  "variants": [
-    {"id": 1001, "price": 120.0, "available": true, "inventory_quantity": 12}
-  ],
-  "change_type": "price_drop"
-}
+Use the Apify Python client to launch a scheduled run and forward new or discounted records to your alert integrations:
+
+```python
+import os
+from apify_client import ApifyClient
+
+client = ApifyClient(os.environ["APIFY_TOKEN"])
+run = client.actor(os.environ["APIFY_ACTOR_ID"]).call(run_input={
+    "source_id": "demo_store_01",
+    "only_emit_changes": True,
+})
+items = client.dataset(run["defaultDatasetId"]).list_items().items
+
+for item in items:
+    if item["change_type"] in {"new", "price_changed", "stock_changed"}:
+        print(item["title"], item["price"], item["change_type"])
+        # Send item to your Slack webhook or append a row with your Sheets integration.
 ```
 
-## Transparent event pricing
+Store `APIFY_TOKEN` and `APIFY_ACTOR_ID` in your automation platform's secret settings. A daily schedule can be configured in Apify, n8n, or Make.
 
-The Actor charges one `item-checked` event for each product record that passes validation and is emitted during a normal run. Invalid records are skipped and are not charged. Internal canary runs do not incur item events. Check the Apify Store listing for the current event price and platform charges before running at scale.
+## Billing
 
-## Apify and MCP
+Normal runs charge one `item-checked` event for each Dataset product actually emitted. With the default change filter, an unchanged product is skipped and not charged. Canary runs set `is_canary` internally and do not incur item events. Check the Apify Store listing for current event pricing and platform fees.
 
-Deploy the Actor from this repository and publish it in Apify Store to make it available to Apify integrations and MCP clients. The input schema exposes only the approved source selector, product handles and proxy toggle. Keep operational credentials in Apify secrets or CI secrets, never in Actor input or source control.
+## Safe use
 
-## Compliance and safe use
-
-This Actor supports only allowlisted public catalogs. It does not bypass CAPTCHAs, authentication, login walls or access controls, and it does not collect personal user data. Network requests use the configured HTTPS host, reject non-global DNS addresses and do not follow redirects. Use it only where you are authorized and comply with the target site's terms and applicable law.
+The Actor accepts only configured store IDs, uses the corresponding HTTPS product endpoint, rejects non public DNS results, and blocks redirects. It does not bypass CAPTCHAs, login walls, or access controls. Follow each store's terms and applicable law.

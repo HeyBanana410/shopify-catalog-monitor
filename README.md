@@ -108,3 +108,26 @@ Normal runs charge one `item-checked` event for each Dataset product actually em
 ## Safe use
 
 The Actor accepts only configured store IDs, uses the corresponding HTTPS product endpoint, rejects non public DNS results, and blocks redirects. It does not bypass CAPTCHAs, login walls, or access controls. Follow each store's terms and applicable law.
+
+## MCP & AI Agent Integration
+
+Install this Actor as a remote MCP server in Claude Code:
+
+```bash
+claude mcp add --transport http approved-shopify-catalog-monitor "https://mcp.apify.com?tools=lingfong/approved-shopify-catalog-monitor"
+```
+
+For other MCP clients, add this remote server configuration:
+
+```json
+{
+  "mcpServers": {
+    "approved-shopify-catalog-monitor": {
+      "type": "http",
+      "url": "https://mcp.apify.com?tools=lingfong/approved-shopify-catalog-monitor"
+    }
+  }
+}
+```
+
+This Actor runs in `Limited permissions` mode. External AI agents can call it directly without an Apify account using prepaid credentials through Apify AGI (x402 USDC, MPP, or Skyfire); usage is billed automatically per event.

@@ -6,27 +6,33 @@
     "properties": {
       "source_id": {
         "type": "string",
-        "description": "Identifier of the approved Shopify store."
+        "description": "Identifier of the approved Shopify store.",
+        "example": "example"
       },
       "handle": {
         "type": "string",
-        "description": "Shopify product handle."
+        "description": "Shopify product handle.",
+        "example": "example"
       },
       "title": {
         "type": "string",
-        "description": "Product title with surrounding whitespace removed."
+        "description": "Product title with surrounding whitespace removed.",
+        "example": "example"
       },
       "price": {
         "type": "number",
-        "description": "Lowest price among validated variants."
+        "description": "Lowest price among validated variants.",
+        "example": 1.0
       },
       "currency": {
         "type": "string",
-        "description": "Three-letter currency code configured for the store."
+        "description": "Three-letter currency code configured for the store.",
+        "example": "example"
       },
       "available": {
         "type": "boolean",
-        "description": "Whether at least one validated variant is available."
+        "description": "Whether at least one validated variant is available.",
+        "example": true
       },
       "variants": {
         "type": "array",
@@ -35,79 +41,168 @@
           "type": "object",
           "properties": {
             "id": {
-              "type": ["number", "string", "boolean", "array", "object", "null"],
-              "description": "Variant identifier copied from Shopify without type conversion. Null when Shopify omits it or supplies null."
+              "type": [
+                "number",
+                "string",
+                "boolean",
+                "array",
+                "object",
+                "null"
+              ],
+              "description": "Variant identifier copied from Shopify without type conversion. Null when Shopify omits it or supplies null.",
+              "example": 1.0
             },
             "price": {
               "type": "number",
-              "description": "Variant price in the store currency."
+              "description": "Variant price in the store currency.",
+              "example": 1.0
             },
             "available": {
               "type": "boolean",
-              "description": "Variant availability, inferred from positive inventory when Shopify omits availability."
+              "description": "Variant availability, inferred from positive inventory when Shopify omits availability.",
+              "example": true
             },
             "inventory_quantity": {
               "type": "integer",
-              "description": "Variant inventory quantity converted to an integer. Defaults to zero when missing or invalid."
+              "description": "Variant inventory quantity converted to an integer. Defaults to zero when missing or invalid.",
+              "example": 1
             },
             "discount_amount": {
-              "type": ["number", "null"],
-              "description": "Amount below the variant's compare-at price in the store currency, rounded to two decimal places. Null without a discount."
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "Amount below the variant's compare-at price in the store currency, rounded to two decimal places. Null without a discount.",
+              "example": 1.0
             },
             "discount_pct": {
-              "type": ["number", "null"],
-              "description": "Percentage below the variant's compare-at price, rounded to one decimal place. Null without a discount."
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "Percentage below the variant's compare-at price, rounded to one decimal place. Null without a discount.",
+              "example": 1.0
             }
           },
-          "required": ["id", "price", "available", "inventory_quantity"]
-        }
+          "required": [
+            "id",
+            "price",
+            "available",
+            "inventory_quantity"
+          ]
+        },
+        "example": []
       },
       "change_type": {
         "type": "string",
-        "enum": ["new_arrival", "restock", "out_of_stock", "price_drop", "price_increase", "unchanged", "new", "price_changed", "stock_changed"],
-        "description": "Existing product delta or stateful cross-run change classification."
+        "enum": [
+          "new_arrival",
+          "restock",
+          "out_of_stock",
+          "price_drop",
+          "price_increase",
+          "unchanged",
+          "new",
+          "price_changed",
+          "stock_changed"
+        ],
+        "description": "Existing product delta or stateful cross-run change classification.",
+        "example": "example"
       },
       "discount_amount": {
-        "type": ["number", "null"],
-        "description": "Discount amount for the variant that determines the product price. Null without a discount."
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Discount amount for the variant that determines the product price. Null without a discount.",
+        "example": 1.0
       },
       "discount_pct": {
-        "type": ["number", "null"],
-        "description": "Discount percentage for the variant that determines the product price. Null without a discount."
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Discount percentage for the variant that determines the product price. Null without a discount.",
+        "example": 1.0
       },
       "days_since_published": {
-        "type": ["integer", "null"],
-        "description": "UTC calendar days since publication, falling back to creation. Null when neither timestamp is usable."
+        "type": [
+          "integer",
+          "null"
+        ],
+        "description": "UTC calendar days since publication, falling back to creation. Null when neither timestamp is usable.",
+        "example": 1
       },
       "in_stock_variants_count": {
         "type": "integer",
-        "description": "Number of validated variants marked available."
+        "description": "Number of validated variants marked available.",
+        "example": 1
       },
       "total_variants_count": {
         "type": "integer",
-        "description": "Number of validated variants for the product."
+        "description": "Number of validated variants for the product.",
+        "example": 1
+      },
+      "price_delta": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Price change versus the last stored snapshot in the store currency; positive means a price increase and negative means a decrease. Null when there is no usable prior price.",
+        "example": -20.0
+      },
+      "restock_alert": {
+        "type": "boolean",
+        "description": "True when the product transitions from unavailable to available.",
+        "example": true
       }
     },
-    "required": ["source_id", "handle", "title", "price", "currency", "available", "variants", "change_type"]
+    "required": [],
+    "additionalProperties": true
   },
   "views": {
     "overview": {
-      "title": "Overview",
+      "title": "Commercial Product Overview",
       "transformation": {
-        "fields": ["source_id", "handle", "title", "price", "currency", "available", "change_type", "discount_pct", "discount_amount", "days_since_published", "in_stock_variants_count", "total_variants_count"]
+        "fields": [
+          "title",
+          "price",
+          "price_delta",
+          "restock_alert",
+          "available",
+          "change_type"
+        ]
       },
       "display": {
         "component": "table",
         "properties": {
-          "price": { "format": "number" },
-          "available": { "format": "boolean" },
-          "discount_pct": { "format": "number" },
-          "discount_amount": { "format": "number" },
-          "days_since_published": { "format": "number" },
-          "in_stock_variants_count": { "format": "number" },
-          "total_variants_count": { "format": "number" }
+          "title": {
+            "label": "Product title",
+            "format": "text"
+          },
+          "price": {
+            "label": "Current price",
+            "format": "number"
+          },
+          "price_delta": {
+            "label": "Price change",
+            "format": "number"
+          },
+          "restock_alert": {
+            "label": "Restock alert",
+            "format": "boolean"
+          },
+          "available": {
+            "label": "In stock",
+            "format": "boolean"
+          },
+          "change_type": {
+            "label": "Change type",
+            "format": "text"
+          }
         }
-      }
+      },
+      "component": "table"
     }
   }
 }

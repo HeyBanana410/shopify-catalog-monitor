@@ -87,7 +87,8 @@ def _product_state(product: dict[str, Any], store_domain: str) -> dict[str, Any]
         key=lambda item: item[0],
     )
     fingerprint = json.dumps(
-        {key: value for key, value in product.items() if key != "change_type"},
+        {key: value for key, value in product.items()
+         if key not in {"change_type", "price_delta", "restock_alert"}},
         sort_keys=True, default=str, separators=(",", ":"),
     )
     return {
@@ -97,6 +98,52 @@ def _product_state(product: dict[str, Any], store_domain: str) -> dict[str, Any]
         "hash": hashlib.sha256(fingerprint.encode("utf-8")).hexdigest(),
         "store_domain": store_domain,
     }
+
+
+MAX_FINGERPRINTS = 50_000
+FINGERPRINTS_KEY = "seen_fingerprints.json"
+
+
+def product_fingerprint(product: dict[str, Any]) -> str:
+    """Identify a product version by stable product ID, price, and stock state."""
+    unique_id = product.get("id") or product.get("handle")
+    value = [product.get("source_id"), unique_id, product.get("price"), product.get("available")]
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def filter_fingerprinted_products(products: list[dict[str, Any]], seen: Any,
+                                  capacity: int = MAX_FINGERPRINTS) -> tuple[list[dict[str, Any]], list[str]]:
+    ordered = list(dict.fromkeys(value for value in seen if isinstance(value, str))) if isinstance(seen, list) else []
+    known = set(ordered)
+    emitted = []
+    for product in products:
+        fingerprint = product_fingerprint(product)
+        if fingerprint not in known:
+            emitted.append(product)
+            ordered.append(fingerprint)
+            known.add(fingerprint)
+    return emitted, ordered[-max(0, capacity):] if capacity else []
+
+
+async def _open_named_dedup_store(name: str):
+    try:
+        store = await Actor.open_key_value_store(name=name)
+        raw = await store.get_value(FINGERPRINTS_KEY)
+        if isinstance(raw, str):
+            raw = json.loads(raw)
+        return store, raw if isinstance(raw, list) else []
+    except Exception as exc:
+        Actor.log.warning("Named dedup store unavailable; emitting all products: %s", exc)
+        return None, []
+
+
+async def _save_named_fingerprints(store: Any, fingerprints: list[str]) -> bool:
+    try:
+        await store.set_value(FINGERPRINTS_KEY, json.dumps(fingerprints[-MAX_FINGERPRINTS:]))
+        return True
+    except Exception as exc:
+        Actor.log.warning("Could not update named dedup store; emitting remaining products: %s", exc)
+        return False
 
 
 def filter_changed_products(products: list[dict[str, Any]], history: dict[str, Any], store_domain: str,
@@ -191,8 +238,10 @@ def parse_and_validate_products(
             if isinstance(qty, float) and not isfinite(qty):
                 qty = 0
             discount_amount, discount_pct = _discount_metrics(price, variant.get("compare_at_price"))
+            raw_available = variant.get("available")
+            available = raw_available if isinstance(raw_available, bool) else qty > 0
             valid_variants.append({"id": variant.get("id"), "price": price,
-                                   "available": bool(variant.get("available", qty > 0)),
+                                   "available": available,
                                    "inventory_quantity": int(qty),
                                    "discount_amount": discount_amount, "discount_pct": discount_pct})
         valid_variants = [
@@ -214,15 +263,27 @@ def parse_and_validate_products(
                 and (days_since_published is None or days_since_published > max_days_since_published)):
             continue
         old = prev_snapshot.get(f"{store_domain}:{product.get('id') or handle}", prev_snapshot.get(handle))
+        if not isinstance(old, dict):
+            old = None
+        old_price = None
+        if isinstance(old, dict) and not isinstance(old.get("price"), bool):
+            try:
+                candidate = float(old.get("price"))
+                old_price = candidate if isfinite(candidate) else None
+            except (TypeError, ValueError, OverflowError):
+                pass
+        price_delta = round(price - old_price, 2) if old_price is not None else None
+        restock_alert = bool(isinstance(old, dict) and old.get("available") is False and available is True)
+        old_available = old.get("available") if old is not None else None
         if old is None:
             change = "new_arrival"
-        elif old.get("available", False) is False and available:
+        elif old_available is False and available:
             change = "restock"
-        elif old.get("available", False) and not available:
+        elif old_available is True and not available:
             change = "out_of_stock"
-        elif price < float(old.get("price", price)):
+        elif old_price is not None and price < old_price:
             change = "price_drop"
-        elif price > float(old.get("price", price)):
+        elif old_price is not None and price > old_price:
             change = "price_increase"
         else:
             change = "unchanged"
@@ -231,6 +292,8 @@ def parse_and_validate_products(
                         "variants": valid_variants, "change_type": change,
                         "discount_amount": lowest_price_variant["discount_amount"],
                         "discount_pct": lowest_price_variant["discount_pct"],
+                        "price_delta": price_delta,
+                        "restock_alert": restock_alert,
                         "days_since_published": days_since_published,
                         "in_stock_variants_count": in_stock_variants_count,
                         "total_variants_count": len(valid_variants)})
@@ -296,21 +359,66 @@ async def main() -> None:
                                                include_tags=include_tags,
                                                store_domain=source["allowed_domain"])
         products = products[:int(source["max_items_per_run"])]
-        state_store = await Actor.open_key_value_store(name="shopify-catalog-state-v1")
-        history = await state_store.get_value("products")
+        snapshot = snapshot_from_products(products)
+        store_name = user_input.get("dedupStoreName", "")
+        if not isinstance(store_name, str):
+            raise ValueError("dedupStoreName must be a string")
+        store_name = store_name.strip()
+        dedup_store = None
+        if store_name:
+            dedup_store, seen_fingerprints = await _open_named_dedup_store(store_name)
+        if dedup_store is not None:
+            emitted, updated_fingerprints = filter_fingerprinted_products(products, seen_fingerprints)
+            emitted_fingerprints = {product_fingerprint(p) for p in emitted}
+            skipped = [p for p in products if product_fingerprint(p) not in emitted_fingerprints]
+            try:
+                await _save_snapshot(source_id, snapshot)
+            except Exception as exc:
+                Actor.log.warning("Could not update price snapshot: %s", exc)
+            for item in emitted:
+                await Actor.push_data(item)
+                if not is_canary:
+                    await Actor.charge(event_name="item-checked", count=1)
+            if not await _save_named_fingerprints(dedup_store, updated_fingerprints):
+                for item in skipped:
+                    await Actor.push_data(item)
+                    if not is_canary:
+                        await Actor.charge(event_name="item-checked", count=1)
+            return
+
+        try:
+            state_store = await Actor.open_key_value_store(name="shopify-catalog-state-v1")
+        except Exception as exc:
+            Actor.log.warning("Default state store unavailable; emitting all products: %s", exc)
+            state_store = None
+        try:
+            history = await state_store.get_value("products") if state_store else {}
+        except Exception as exc:
+            Actor.log.warning("Could not read product history; emitting all products: %s", exc)
+            state_store = None
+            history = {}
         emitted, updated_history = filter_changed_products(
             products, history, source["allowed_domain"], only_emit_changes=only_emit_changes,
         )
-        await state_store.set_value("products", updated_history)
-        snapshot = {
-            product["handle"]: {"price": product["price"], "available": product["available"]}
-            for product in products
-        }
-        await _save_snapshot(source_id, snapshot)
+        if state_store:
+            try:
+                await state_store.set_value("products", updated_history)
+            except Exception as exc:
+                Actor.log.warning("Could not update product history; emitting all products: %s", exc)
+                emitted = products
+        try:
+            await _save_snapshot(source_id, snapshot)
+        except Exception as exc:
+            Actor.log.warning("Could not update price snapshot: %s", exc)
         for item in emitted:
             await Actor.push_data(item)
             if not is_canary:
                 await Actor.charge(event_name="item-checked", count=1)
+
+
+def snapshot_from_products(products: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {product["handle"]: {"price": product["price"], "available": product["available"]}
+            for product in products}
 
 
 async def _get_snapshot_store(source_id: str):
@@ -322,9 +430,13 @@ async def _get_snapshot_store(source_id: str):
 
 
 async def _load_snapshot(source_id: str) -> dict[str, Any]:
-    store = await _get_snapshot_store(source_id)
-    value = await store.get_value(f"snapshot-{source_id}")
-    return value if isinstance(value, dict) else {}
+    try:
+        store = await _get_snapshot_store(source_id)
+        value = await store.get_value(f"snapshot-{source_id}")
+        return value if isinstance(value, dict) else {}
+    except Exception as exc:
+        Actor.log.warning("Could not read price snapshot; treating products as new: %s", exc)
+        return {}
 
 
 async def _save_snapshot(source_id: str, snapshot: dict[str, Any]) -> None:

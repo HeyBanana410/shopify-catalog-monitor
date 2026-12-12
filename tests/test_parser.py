@@ -1,11 +1,13 @@
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 import main
-from main import UnsafeRequestError, filter_changed_products, parse_and_validate_products, verify_safe_public_domain
+from main import (UnsafeRequestError, filter_changed_products, filter_fingerprinted_products,
+                  parse_and_validate_products, verify_safe_public_domain)
 
 
 @pytest.fixture
@@ -22,6 +24,52 @@ def test_price_drop_and_inventory_change(sample):
     assert [p["change_type"] for p in products] == ["price_drop", "restock"]
     assert products[0]["price"] == 120.0
     assert products[1]["available"] is True
+    assert products[0]["price_delta"] == -20.0
+    assert products[0]["restock_alert"] is False
+    assert products[1]["price_delta"] == 0.0
+    assert products[1]["restock_alert"] is True
+
+
+def test_commercial_derivatives_handle_missing_and_malformed_history(sample):
+    previous = {
+        "trail-shell-jacket": {"price": "bad", "available": "false"},
+        "merino-hiking-sock": {"price": None, "available": False},
+    }
+    products = parse_and_validate_products(sample, "demo_store_01", "USD", [], previous)
+    assert products[0]["price_delta"] is None
+    assert products[0]["restock_alert"] is False
+    assert products[1]["price_delta"] is None
+    assert products[1]["restock_alert"] is True
+
+
+def test_named_fingerprint_filter_emits_new_price_and_stock_versions(sample):
+    products = parse_and_validate_products(sample, "demo_store_01", "USD", [], {})
+    emitted, history = filter_fingerprinted_products(products, [])
+    assert len(emitted) == 2
+    repeated, history = filter_fingerprinted_products(products, history)
+    assert repeated == []
+    changed = [dict(products[0], price=products[0]["price"] + 1),
+               dict(products[1], available=not products[1]["available"])]
+    emitted, history = filter_fingerprinted_products(changed, history)
+    assert emitted == changed
+    _, capped = filter_fingerprinted_products(products, [], capacity=1)
+    assert len(capped) == 1
+
+
+def test_named_store_permission_failure_falls_back_without_raising(monkeypatch):
+    monkeypatch.setattr(main.Actor, "open_key_value_store", AsyncMock(side_effect=PermissionError("limited token")))
+    monkeypatch.setattr(main.Actor, "log", Mock())
+    store, fingerprints = __import__("asyncio").run(main._open_named_dedup_store("restricted-store"))
+    assert store is None
+    assert fingerprints == []
+    main.Actor.log.warning.assert_called_once()
+
+
+def test_named_store_write_permission_failure_is_nonfatal(monkeypatch):
+    store = type("Store", (), {"set_value": AsyncMock(side_effect=PermissionError("limited token"))})()
+    monkeypatch.setattr(main.Actor, "log", Mock())
+    assert __import__("asyncio").run(main._save_named_fingerprints(store, ["fp"])) is False
+    main.Actor.log.warning.assert_called_once()
 
 
 def test_new_arrival_and_handle_filter(sample):
@@ -105,7 +153,7 @@ def test_stock_counts_include_only_validated_variants(sample):
     sample["products"].append({"handle": "missing-variants", "title": "Missing variants", "variants": None})
 
     product, out_of_stock = parse_and_validate_products(sample, "demo_store_01", "USD", [], {})
-    assert product["in_stock_variants_count"] == 3
+    assert product["in_stock_variants_count"] == 4
     assert product["total_variants_count"] == 7
     assert out_of_stock["in_stock_variants_count"] == 0
     assert out_of_stock["total_variants_count"] == 1
@@ -176,6 +224,24 @@ def test_cross_run_state_detects_price_and_stock_changes(sample):
     products[1]["available"] = False
     emitted, _ = filter_changed_products(products, history, "shop.example")
     assert [product["change_type"] for product in emitted] == ["price_changed", "stock_changed"]
+
+
+def test_restock_alert_does_not_create_a_second_state_change(sample):
+    old_snapshot = {
+        "trail-shell-jacket": {"price": 120.0, "available": True},
+        "merino-hiking-sock": {"price": 18.0, "available": False},
+    }
+    prior = parse_and_validate_products(sample, "demo_store_01", "USD", [], old_snapshot)
+    prior[1]["available"] = False
+    _, history = filter_changed_products(prior, {}, "shop.example")
+    restocked = parse_and_validate_products(sample, "demo_store_01", "USD", [], old_snapshot)
+    assert restocked[1]["restock_alert"] is True
+    _, history = filter_changed_products(restocked, history, "shop.example")
+    after_restock = {**old_snapshot, "merino-hiking-sock": {"price": 18.0, "available": True}}
+    unchanged = parse_and_validate_products(sample, "demo_store_01", "USD", [], after_restock)
+    assert unchanged[1]["restock_alert"] is False
+    emitted, _ = filter_changed_products(unchanged, history, "shop.example")
+    assert emitted == []
 
 
 def test_cross_run_state_disabled_emits_unchanged_and_caps_history(sample):

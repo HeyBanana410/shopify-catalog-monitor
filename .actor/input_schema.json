@@ -6,7 +6,7 @@
     "source_id": {
       "title": "Approved Store ID",
       "type": "string",
-      "description": "Enter a store ID from the Supported Shopify Brands & Store IDs table in the README, such as wildflower_cases or concepts. The default is demo_store_01 (Allbirds).",
+      "description": "Approved Shopify store ID from the README, for example demo_store_01 (Allbirds).",
       "editor": "textfield",
       "default": "demo_store_01",
       "prefill": "demo_store_01"
@@ -14,13 +14,19 @@
     "product_handles": {
       "title": "Product Handles (Optional)",
       "type": "array",
-      "description": "Specific Shopify product handles to monitor. Leave empty to scan the full catalog.",
+      "description": "Optional product handles, for example trail-shell-jacket. Leave empty to scan the full catalog.",
       "editor": "stringList",
-      "default": []
+      "default": [],
+      "prefill": [
+        "trail-shell-jacket"
+      ]
     },
     "min_price": {
       "title": "Minimum Price",
-      "type": ["number", "null"],
+      "type": [
+        "number",
+        "null"
+      ],
       "description": "Keep variants priced at or above this amount.",
       "editor": "number",
       "default": null,
@@ -28,7 +34,10 @@
     },
     "max_price": {
       "title": "Maximum Price",
-      "type": ["number", "null"],
+      "type": [
+        "number",
+        "null"
+      ],
       "description": "Keep variants priced at or below this amount.",
       "editor": "number",
       "default": null,
@@ -43,7 +52,10 @@
     },
     "max_days_since_published": {
       "title": "Maximum Listing Age in Days",
-      "type": ["integer", "null"],
+      "type": [
+        "integer",
+        "null"
+      ],
       "description": "Keep products published within this many days. Only positive values filter results.",
       "editor": "number",
       "default": null
@@ -54,7 +66,12 @@
       "description": "Keep products matching any listed tag, case-insensitively. Leave empty for all tags.",
       "editor": "stringList",
       "default": [],
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      },
+      "prefill": [
+        "clearance"
+      ]
     },
     "only_emit_changes": {
       "title": "Only Emit New or Changed Products",
@@ -69,7 +86,16 @@
       "description": "Enable Apify proxy if needed (disabled by default to minimize cost).",
       "editor": "checkbox",
       "default": false
+    },
+    "dedupStoreName": {
+      "title": "Deduplication store name",
+      "type": "string",
+      "editor": "textfield",
+      "default": "",
+      "description": "Optional. Enter a custom name such as \"my-shop-watch\" to create and reuse a named Key-Value Store in your Apify account. Scheduled runs then emit only new products or products whose price or stock changed."
     }
   },
-  "required": ["source_id"]
+  "required": [
+    "source_id"
+  ]
 }

@@ -1,13 +1,13 @@
 # Shopify Catalog Monitor
 
-Shopify Catalog Monitor is a Shopify product scraper and Shopify price & stock tracker for approved public catalogs. It validates product and variant data, detects cross run changes, and publishes structured Dataset items for an Ecommerce competitor monitoring API workflow.
+Use a **Shopify competitor price tracker**, **restock alert monitor**, and **Shopify store catalog scraper** to power **e-commerce price intelligence** for approved public catalogs. The Actor validates product and variant data, detects price and stock changes, and publishes structured Dataset items for competitor monitoring workflows.
 
 Use it to monitor competitor product launches, price drops, availability, discounts, and assortment changes through Apify. Requests are restricted to the approved Shopify store IDs in `sources_config.json`.
 
 ## Features
 
-- Tracks price, availability, variant assortment, product listing age, and discount metrics.
-- Uses a named Apify Key Value Store to detect new products and changes across Actor runs.
+- Tracks price, availability, variant assortment, product listing age, discounts, `price_delta`, and `restock_alert`.
+- Supports optional named-store fingerprinting to emit only new products or price/stock changes across scheduled runs.
 - Filters by variant price range, discount status, product age, product handle, and product tags.
 - Emits and charges only new or changed products by default. Set `only_emit_changes` to `false` for a complete scan.
 - Supports Apify Dataset output for automation and analytics.
@@ -25,7 +25,8 @@ Run the Actor with an approved source ID. An empty `product_handles` list monito
   "only_discounted": true,
   "max_days_since_published": 30,
   "include_tags": ["new", "sale"],
-  "only_emit_changes": true
+  "only_emit_changes": true,
+  "dedupStoreName": "my-store-watch"
 }
 ```
 
@@ -42,6 +43,7 @@ Run the Actor with an approved source ID. An empty `product_handles` list monito
 | `include_tags` | string array | `[]` | Keep products matching any listed tag, case insensitively. Empty disables tag filtering. |
 | `only_emit_changes` | boolean | `true` | Emit and charge new or changed products only. `false` emits every matching product. |
 | `deduplicate_across_runs` | boolean | Alias | Legacy alias for `only_emit_changes`, used when `only_emit_changes` is omitted. |
+| `dedupStoreName` | string | `""` | Optional custom Key-Value Store, e.g. `my-store-watch`. Leave blank for the normal sample-producing mode. When set, only new products or price/stock changes are emitted. Limited permissions fall back to all results. |
 | `use_proxy` | boolean | `false` | Enable Apify Proxy for catalog requests. |
 
 ## Output fields
@@ -58,6 +60,8 @@ Each Dataset record describes one product. `variants` contains validated variant
 | `available` | Whether at least one included variant is available. |
 | `variants` | Validated variants with IDs, prices, availability, inventory, and discount metrics. |
 | `change_type` | Existing product delta label or cross run state such as `new`, `price_changed`, `stock_changed`, or `unchanged`. Unchanged records are omitted by default. |
+| `price_delta` | Price difference from the last usable snapshot in store currency; increases are positive and decreases negative. Null without a previous price. |
+| `restock_alert` | True when the product moves from unavailable to available. |
 | `discount_amount` | Discount amount for the variant setting the product price, rounded to two decimals. Null without an active discount. |
 | `discount_pct` | Discount percentage for the selected price variant, rounded to one decimal. Null without an active discount. |
 | `days_since_published` | UTC calendar days since publication, falling back to creation date. Null if no usable timestamp exists. |
@@ -108,6 +112,38 @@ Normal runs charge one `item-checked` event for each Dataset product actually em
 ## Safe use
 
 The Actor accepts only configured store IDs, uses the corresponding HTTPS product endpoint, rejects non public DNS results, and blocks redirects. It does not bypass CAPTCHAs, login walls, or access controls. Follow each store's terms and applicable law.
+
+## Sample Output
+
+Redacted illustrative Shopify record. `price_delta` is negative because the selected price fell; `restock_alert` marks the transition back into stock.
+
+```json
+{
+  "source_id": "demo_store_01",
+  "handle": "trail-shell-jacket",
+  "title": "Trail Shell Jacket",
+  "price": 120.0,
+  "currency": "USD",
+  "available": true,
+  "variants": [
+    {"id": 1001, "price": 120.0, "available": true, "inventory_quantity": 12, "discount_amount": null, "discount_pct": null}
+  ],
+  "change_type": "restock",
+  "discount_amount": null,
+  "discount_pct": null,
+  "days_since_published": 18,
+  "in_stock_variants_count": 1,
+  "total_variants_count": 1,
+  "price_delta": -5.0,
+  "restock_alert": true
+}
+```
+
+## No-code scheduled monitoring
+
+1. Create a daily run in **Apify Schedule** for each approved Shopify store you track.
+2. Set a custom `dedupStoreName`, such as `my-store-watch`, in each schedule's input. Subsequent runs emit new products and price or inventory changes only.
+3. Add an Apify `ACTOR.RUN.SUCCEEDED` webhook and point it to Slack, Feishu, Make, or n8n. Fetch the completed run's Dataset items by run ID and send the new price/restock records into your alert workflow.
 
 ## MCP & AI Agent Integration
 

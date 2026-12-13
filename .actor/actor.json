@@ -1,7 +1,7 @@
 {
   "actorSpecification": 1,
   "name": "approved-shopify-catalog-monitor",
-  "title": "Approved Shopify Catalog, Price & Restock Delta Monitor (MCP Ready)",
+  "title": "Shopify Catalog Price & Restock Monitor",
   "version": "1.0.0",
   "buildTag": "latest",
   "input": "./input_schema.json",
@@ -9,5 +9,6 @@
   "storages": {
     "dataset": "./dataset_schema.json"
   },
-  "dockerfile": "../Dockerfile"
+  "dockerfile": "../Dockerfile",
+  "description": "Monitor approved public Shopify catalogs by reading their public /products.json endpoint directly—without a headless browser or residential proxy. Track product, variant, price, and stock fields; calculate price_delta and restock_alert; and optionally deduplicate event fingerprints across runs with dedupStoreName."
 }

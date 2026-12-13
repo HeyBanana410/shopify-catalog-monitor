@@ -1,32 +1,25 @@
-# Shopify Catalog Monitor
+# Shopify Catalog Price & Restock Monitor
 
-Use a **Shopify competitor price tracker**, **restock alert monitor**, and **Shopify store catalog scraper** to power **e-commerce price intelligence** for approved public catalogs. The Actor validates product and variant data, detects price and stock changes, and publishes structured Dataset items for competitor monitoring workflows.
+Monitor approved public Shopify catalogs through each store’s public `/products.json` endpoint. This purpose-built catalog monitor does not use a headless browser or require residential proxies, so requests are lightweight and avoid browser-rendering variability. It supports native `dedupStoreName` cross-run product fingerprinting and derives `price_delta` (price movement) and `restock_alert` (out-of-stock to in-stock transition).
 
-Use it to monitor competitor product launches, price drops, availability, discounts, and assortment changes through Apify. Requests are restricted to the approved Shopify store IDs in `sources_config.json`.
-
-## Features
-
-- Tracks price, availability, variant assortment, product listing age, discounts, `price_delta`, and `restock_alert`.
-- Supports optional named-store fingerprinting to emit only new products or price/stock changes across scheduled runs.
-- Filters by variant price range, discount status, product age, product handle, and product tags.
-- Emits and charges only new or changed products by default. Set `only_emit_changes` to `false` for a complete scan.
-- Supports Apify Dataset output for automation and analytics.
+Designed for competitor catalog checks and product-level price and availability tracking. Coverage is limited to the approved store IDs below, and only fields exposed by each public Shopify product endpoint can be reported.
 
 ## Quick start
 
-Run the Actor with an approved source ID. An empty `product_handles` list monitors the available catalog.
+Copy this input into an Actor run. It uses the public Allbirds source. To include the full catalog, leave `product_handles` empty; to scan without the prefilled tag filter, set `include_tags` to `[]`.
 
 ```json
 {
   "source_id": "demo_store_01",
-  "product_handles": [],
-  "min_price": 50,
-  "max_price": 250,
-  "only_discounted": true,
-  "max_days_since_published": 30,
-  "include_tags": ["new", "sale"],
+  "product_handles": ["trail-shell-jacket"],
+  "min_price": null,
+  "max_price": null,
+  "only_discounted": false,
+  "max_days_since_published": null,
+  "include_tags": [],
   "only_emit_changes": true,
-  "dedupStoreName": "my-store-watch"
+  "use_proxy": false,
+  "dedupStoreName": "my-allbirds-watch"
 }
 ```
 
@@ -34,88 +27,48 @@ Run the Actor with an approved source ID. An empty `product_handles` list monito
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `source_id` | string | `demo_store_01` | Required approved store ID. See the store list below. |
-| `product_handles` | string array | `[]` | Optional exact product handles. Empty monitors all available products. |
-| `min_price` | number or null | `null` | Keep variants priced at or above this value. |
-| `max_price` | number or null | `null` | Keep variants priced at or below this value. |
-| `only_discounted` | boolean | `false` | Keep products whose lowest priced matching variant has a valid compare at discount. |
-| `max_days_since_published` | integer or null | `null` | Keep products published within this many days. Missing listing dates do not match. |
-| `include_tags` | string array | `[]` | Keep products matching any listed tag, case insensitively. Empty disables tag filtering. |
-| `only_emit_changes` | boolean | `true` | Emit and charge new or changed products only. `false` emits every matching product. |
-| `deduplicate_across_runs` | boolean | Alias | Legacy alias for `only_emit_changes`, used when `only_emit_changes` is omitted. |
-| `dedupStoreName` | string | `""` | Optional custom Key-Value Store, e.g. `my-store-watch`. Leave blank for the normal sample-producing mode. When set, only new products or price/stock changes are emitted. Limited permissions fall back to all results. |
-| `use_proxy` | boolean | `false` | Enable Apify Proxy for catalog requests. |
+| `source_id` | string | `demo_store_01` | Approved store ID. `demo_store_01` maps to the public Allbirds `/products.json` endpoint. |
+| `product_handles` | string array | `[]` | Exact handles to include; empty includes all available catalog products. The UI prefill contains `trail-shell-jacket` for a focused first run. |
+| `min_price` | number or null | `null` | Keep variants priced at or above this amount, in the store currency. |
+| `max_price` | number or null | `null` | Keep variants priced at or below this amount. |
+| `only_discounted` | boolean | `false` | Keep products whose lowest priced included variant has a valid compare-at price above its current price. |
+| `max_days_since_published` | integer or null | `null` | Keep products published within this age; uses `created_at` if `published_at` is unavailable. Products with no usable date are excluded when this filter is set. |
+| `include_tags` | string array | `[]` | Keep products matching any listed public product tag, case-insensitively. The UI prefill uses `clearance`; clear it to scan all tags. |
+| `only_emit_changes` | boolean | `true` | Emit only new or changed product state by default; `false` emits each matching product on each run. |
+| `use_proxy` | boolean | `false` | Request Apify Proxy. Direct public endpoint access is the default. |
+| `dedupStoreName` | string | `""` | Optional named Key-Value Store for cross-run price/availability fingerprints. Reuse the same name for scheduled runs. If store access or writes fail, output falls back to products without persistent fingerprint suppression. |
 
-## Output fields
+Inputs are combined as filters: a variant must pass the price limits, and a product must pass any handle, tag, discount, and age filters that are set. At most 100 products per source are processed in one run, as configured for the approved source.
 
-Each Dataset record describes one product. `variants` contains validated variant records with `id`, `price`, `available`, `inventory_quantity`, `discount_amount`, and `discount_pct`.
+## Output and boundaries
 
-| Field | Description |
-| --- | --- |
-| `source_id` | Approved Shopify store ID. |
-| `handle` | Shopify product handle. |
-| `title` | Product title with surrounding whitespace removed. |
-| `price` | Lowest price among variants that pass validation and active price filters. |
-| `currency` | Configured three letter store currency. |
-| `available` | Whether at least one included variant is available. |
-| `variants` | Validated variants with IDs, prices, availability, inventory, and discount metrics. |
-| `change_type` | Existing product delta label or cross run state such as `new`, `price_changed`, `stock_changed`, or `unchanged`. Unchanged records are omitted by default. |
-| `price_delta` | Price difference from the last usable snapshot in store currency; increases are positive and decreases negative. Null without a previous price. |
-| `restock_alert` | True when the product moves from unavailable to available. |
-| `discount_amount` | Discount amount for the variant setting the product price, rounded to two decimals. Null without an active discount. |
-| `discount_pct` | Discount percentage for the selected price variant, rounded to one decimal. Null without an active discount. |
-| `days_since_published` | UTC calendar days since publication, falling back to creation date. Null if no usable timestamp exists. |
-| `in_stock_variants_count` | Count of included variants marked available. |
-| `total_variants_count` | Count of included validated variants. |
+Each dataset item represents one product. Product fields are `source_id`, `handle`, `title`, `price`, `currency`, `available`, `variants`, `change_type`, `discount_amount`, `discount_pct`, `days_since_published`, `in_stock_variants_count`, `total_variants_count`, `price_delta`, and `restock_alert`.
 
-## Supported Shopify stores
+The product `price` is the lowest price among validated variants that pass the active price filters. `available` is true if any included variant is available. `variants` contains only validated variants, with `id`, `price`, `available`, `inventory_quantity`, `discount_amount`, and `discount_pct`. The endpoint may omit optional source values; the Actor does not infer product descriptions, images, ratings, competitor URLs, or stock levels that the public endpoint does not provide.
 
-| Brand | Category | `source_id` |
+`price_delta` is current selected price minus the last usable snapshot: negative means a price decrease and positive means an increase. It is `null` without a prior usable price. `restock_alert` is true only when a previous snapshot says unavailable and the current product is available. `change_type` can be `new_arrival`, `restock`, `out_of_stock`, `price_drop`, `price_increase`, or `unchanged`; with default stateful cross-run filtering it can also be `new`, `price_changed`, or `stock_changed`. Unchanged products are skipped by default.
+
+## Pay-per-event billing
+
+The Actor attempts one `item-checked` event charge for each product it emits. Products suppressed by the default change filter or by an existing `dedupStoreName` fingerprint are not emitted and do not incur an event charge. If named-store permissions are limited or history writes fail, the Actor degrades to emitting products, which can be charged again on later runs. For daily incremental competitor monitoring with a populated named store, a typical run often emits only 2–10 new products or price/availability changes; the $5 monthly Apify free usage credit is generally enough for routine checks. Actual charges depend on the configured event price and the number of emitted products.
+
+## Supported public Shopify stores
+
+| Brand | `source_id` | Public endpoint |
 | --- | --- | --- |
-| Allbirds | Apparel and footwear | `demo_store_01` |
-| Alo Yoga | Apparel and activewear | `alo_yoga_store` |
-| Fenty Beauty | Beauty and personal care | `fenty_beauty` |
-| Frank Body | Beauty and personal care | `frank_body` |
-| Parachute Home | Home and bedding | `parachute_home` |
-| Wildflower Cases | Phone accessories | `wildflower_cases` |
-| Concepts | Sneakers and streetwear | `concepts` |
+| Allbirds | `demo_store_01` | `www.allbirds.com/products.json` |
+| Alo Yoga | `alo_yoga_store` | `www.aloyoga.com/products.json` |
+| Fenty Beauty | `fenty_beauty` | `fentybeauty.com/products.json` |
+| Frank Body | `frank_body` | `frankbody.com/products.json` |
+| Parachute Home | `parachute_home` | `parachutehome.com/products.json` |
+| Wildflower Cases | `wildflower_cases` | `wildflowercases.com/products.json` |
+| Concepts | `concepts` | `cncpts.com/products.json` |
 
-## Automation & Competitor Alert Integration
+The Actor calls only the configured public endpoint for the selected ID, rejects non-public DNS addresses, and blocks redirects. It does not bypass login walls, CAPTCHA, or access controls. Availability of a store’s public endpoint can change independently of the Actor.
 
-In n8n or Make, schedule an Apify Actor run daily with the approved `source_id` and `only_emit_changes: true`. Read the run's default Dataset items, branch on `change_type` such as `new` or `price_changed`, then send a Slack message or append rows to Google Sheets. Include the product title, price, store, and product URL assembled from its approved store domain and handle. Schedule separate runs for each approved store you monitor.
+## Sample output
 
-Use the Apify Python client to launch a scheduled run and forward new or discounted records to your alert integrations:
-
-```python
-import os
-from apify_client import ApifyClient
-
-client = ApifyClient(os.environ["APIFY_TOKEN"])
-run = client.actor(os.environ["APIFY_ACTOR_ID"]).call(run_input={
-    "source_id": "demo_store_01",
-    "only_emit_changes": True,
-})
-items = client.dataset(run["defaultDatasetId"]).list_items().items
-
-for item in items:
-    if item["change_type"] in {"new", "price_changed", "stock_changed"}:
-        print(item["title"], item["price"], item["change_type"])
-        # Send item to your Slack webhook or append a row with your Sheets integration.
-```
-
-Store `APIFY_TOKEN` and `APIFY_ACTOR_ID` in your automation platform's secret settings. A daily schedule can be configured in Apify, n8n, or Make.
-
-## Billing
-
-Normal runs charge one `item-checked` event for each Dataset product actually emitted. With the default change filter, an unchanged product is skipped and not charged. Canary runs set `is_canary` internally and do not incur item events. Check the Apify Store listing for current event pricing and platform fees.
-
-## Safe use
-
-The Actor accepts only configured store IDs, uses the corresponding HTTPS product endpoint, rejects non public DNS results, and blocks redirects. It does not bypass CAPTCHAs, login walls, or access controls. Follow each store's terms and applicable law.
-
-## Sample Output
-
-Redacted illustrative Shopify record. `price_delta` is negative because the selected price fell; `restock_alert` marks the transition back into stock.
+Representative redacted item using the repository’s parser fixture and previous snapshot values (the live catalog can change). The values demonstrate the exact output keys and calculated signals: price fell from $140 to $120, while availability stayed true, so no restock alert is raised.
 
 ```json
 {
@@ -126,44 +79,22 @@ Redacted illustrative Shopify record. `price_delta` is negative because the sele
   "currency": "USD",
   "available": true,
   "variants": [
-    {"id": 1001, "price": 120.0, "available": true, "inventory_quantity": 12, "discount_amount": null, "discount_pct": null}
+    {"id": 1001, "price": 120.0, "available": true, "inventory_quantity": 12, "discount_amount": null, "discount_pct": null},
+    {"id": 1002, "price": 125.0, "available": true, "inventory_quantity": 4, "discount_amount": null, "discount_pct": null}
   ],
-  "change_type": "restock",
+  "change_type": "price_drop",
   "discount_amount": null,
   "discount_pct": null,
-  "days_since_published": 18,
-  "in_stock_variants_count": 1,
-  "total_variants_count": 1,
-  "price_delta": -5.0,
-  "restock_alert": true
+  "days_since_published": null,
+  "in_stock_variants_count": 2,
+  "total_variants_count": 2,
+  "price_delta": -20.0,
+  "restock_alert": false
 }
 ```
 
-## No-code scheduled monitoring
+## Integrations
 
-1. Create a daily run in **Apify Schedule** for each approved Shopify store you track.
-2. Set a custom `dedupStoreName`, such as `my-store-watch`, in each schedule's input. Subsequent runs emit new products and price or inventory changes only.
-3. Add an Apify `ACTOR.RUN.SUCCEEDED` webhook and point it to Slack, Feishu, Make, or n8n. Fetch the completed run's Dataset items by run ID and send the new price/restock records into your alert workflow.
+Schedule an Apify run for each approved store, reuse its `dedupStoreName`, and route emitted Dataset items by `change_type`. Use `price_delta` for price movement alerts and `restock_alert` for restock notifications. A completed run with no items means no matching new or changed product passed the configured filters.
 
-## MCP & AI Agent Integration
-
-Install this Actor as a remote MCP server in Claude Code:
-
-```bash
-claude mcp add --transport http approved-shopify-catalog-monitor "https://mcp.apify.com?tools=lingfong/approved-shopify-catalog-monitor"
-```
-
-For other MCP clients, add this remote server configuration:
-
-```json
-{
-  "mcpServers": {
-    "approved-shopify-catalog-monitor": {
-      "type": "http",
-      "url": "https://mcp.apify.com?tools=lingfong/approved-shopify-catalog-monitor"
-    }
-  }
-}
-```
-
-This Actor runs in `Limited permissions` mode. External AI agents can call it directly without an Apify account using prepaid credentials through Apify AGI (x402 USDC, MPP, or Skyfire); usage is billed automatically per event.
+The Actor charges the `item-checked` pay-per-event event for emitted products. Configure its price in Apify Console and check the current Store listing for the applicable rate. To run locally, install the requirements and use `python -m pytest -q` followed by `python -m main` in an Apify-compatible environment.

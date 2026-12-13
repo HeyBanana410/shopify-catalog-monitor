@@ -6,7 +6,7 @@
     "source_id": {
       "title": "Approved Store ID",
       "type": "string",
-      "description": "Approved Shopify store ID from the README, for example demo_store_01 (Allbirds).",
+      "description": "Approved public Shopify store ID. The prefilled demo_store_01 is the Allbirds source; see README for all approved IDs.",
       "editor": "textfield",
       "default": "demo_store_01",
       "prefill": "demo_store_01"
@@ -14,7 +14,7 @@
     "product_handles": {
       "title": "Product Handles (Optional)",
       "type": "array",
-      "description": "Optional product handles, for example trail-shell-jacket. Leave empty to scan the full catalog.",
+      "description": "Optional exact product handles to include. Prefilled with trail-shell-jacket from demo_store_01; clear the list to scan the full available catalog.",
       "editor": "stringList",
       "default": [],
       "prefill": [
@@ -92,10 +92,11 @@
       "type": "string",
       "editor": "textfield",
       "default": "",
-      "description": "Optional. Enter a custom name such as \"my-shop-watch\" to create and reuse a named Key-Value Store in your Apify account. Scheduled runs then emit only new products or products whose price or stock changed."
+      "description": "Optional named Apify Key-Value Store for cross-run product fingerprint deduplication. If unavailable or writes fail, output falls back to products without persistent fingerprint suppression."
     }
   },
   "required": [
     "source_id"
-  ]
+  ],
+  "description": "Ready-to-run example uses demo_store_01 (Allbirds), one product handle, and the clearance tag. Clear product_handles and include_tags to scan the full approved catalog without those filters. Only configured public Shopify stores are supported."
 }

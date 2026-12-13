@@ -1,6 +1,7 @@
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -57,19 +58,23 @@ def test_named_fingerprint_filter_emits_new_price_and_stock_versions(sample):
 
 
 def test_named_store_permission_failure_falls_back_without_raising(monkeypatch):
-    monkeypatch.setattr(main.Actor, "open_key_value_store", AsyncMock(side_effect=PermissionError("limited token")))
-    monkeypatch.setattr(main.Actor, "log", Mock())
+    actor = SimpleNamespace(
+        open_key_value_store=AsyncMock(side_effect=PermissionError("limited token")),
+        log=Mock(),
+    )
+    monkeypatch.setattr(main, "Actor", actor)
     store, fingerprints = __import__("asyncio").run(main._open_named_dedup_store("restricted-store"))
     assert store is None
     assert fingerprints == []
-    main.Actor.log.warning.assert_called_once()
+    actor.log.warning.assert_called_once()
 
 
 def test_named_store_write_permission_failure_is_nonfatal(monkeypatch):
     store = type("Store", (), {"set_value": AsyncMock(side_effect=PermissionError("limited token"))})()
-    monkeypatch.setattr(main.Actor, "log", Mock())
+    actor = SimpleNamespace(log=Mock())
+    monkeypatch.setattr(main, "Actor", actor)
     assert __import__("asyncio").run(main._save_named_fingerprints(store, ["fp"])) is False
-    main.Actor.log.warning.assert_called_once()
+    actor.log.warning.assert_called_once()
 
 
 def test_new_arrival_and_handle_filter(sample):

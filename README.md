@@ -1,100 +1,94 @@
-# Shopify Catalog Price & Restock Monitor
+# Shopify Catalog Monitor
 
-Monitor approved public Shopify catalogs through each store’s public `/products.json` endpoint. This purpose-built catalog monitor does not use a headless browser or require residential proxies, so requests are lightweight and avoid browser-rendering variability. It supports native `dedupStoreName` cross-run product fingerprinting and derives `price_delta` (price movement) and `restock_alert` (out-of-stock to in-stock transition).
+[Apify Store](https://apify.com/lingfong/shopify-catalog-monitor) · [GitHub repository](https://github.com/HeyBanana410/shopify-catalog-monitor)
 
-Designed for competitor catalog checks and product-level price and availability tracking. Coverage is limited to the approved store IDs below, and only fields exposed by each public Shopify product endpoint can be reported.
+## What this Actor does
 
-## Quick start
+Shopify Catalog Monitor helps ecommerce and merchandising teams check prices and availability on approved public Shopify stores. It reads the selected storefront's public catalog and writes one product record with its matching variants, discount information, price movement and restock signal to an Apify dataset.
 
-Copy this input into an Actor run. It uses the public Allbirds source. To include the full catalog, leave `product_handles` empty; to scan without the prefilled tag filter, set `include_tags` to `[]`.
+## Why use it
 
-```json
-{
-  "source_id": "demo_store_01",
-  "product_handles": ["trail-shell-jacket"],
-  "min_price": null,
-  "max_price": null,
-  "only_discounted": false,
-  "max_days_since_published": null,
-  "include_tags": [],
-  "only_emit_changes": true,
-  "use_proxy": false,
-  "dedupStoreName": "my-allbirds-watch"
-}
-```
+- Read public catalog JSON directly from a configured storefront. Direct HTTPS is the default.
+- Narrow a check by product handle, tag, price range, discount or listing age.
+- Compare the selected price and product availability with a stored snapshot when it is available.
+- Reduce repeated output with default change detection or a named fingerprint store.
+- Export results as JSON or CSV for reporting, scheduled checks and downstream alerts.
 
-## Input parameters
+## Example output
 
-| Parameter | Type | Default | Description |
-| --- | --- | --- | --- |
-| `source_id` | string | `demo_store_01` | Approved store ID. `demo_store_01` maps to the public Allbirds `/products.json` endpoint. |
-| `product_handles` | string array | `[]` | Exact handles to include; empty includes all available catalog products. The UI prefill contains `trail-shell-jacket` for a focused first run. |
-| `min_price` | number or null | `null` | Keep variants priced at or above this amount, in the store currency. |
-| `max_price` | number or null | `null` | Keep variants priced at or below this amount. |
-| `only_discounted` | boolean | `false` | Keep products whose lowest priced included variant has a valid compare-at price above its current price. |
-| `max_days_since_published` | integer or null | `null` | Keep products published within this age; uses `created_at` if `published_at` is unavailable. Products with no usable date are excluded when this filter is set. |
-| `include_tags` | string array | `[]` | Keep products matching any listed public product tag, case-insensitively. The UI prefill uses `clearance`; clear it to scan all tags. |
-| `only_emit_changes` | boolean | `true` | Emit only new or changed product state by default; `false` emits each matching product on each run. |
-| `use_proxy` | boolean | `false` | Request Apify Proxy. Direct public endpoint access is the default. |
-| `dedupStoreName` | string | `""` | Optional named Key-Value Store for cross-run price/availability fingerprints. Reuse the same name for scheduled runs. If store access or writes fail, output falls back to products without persistent fingerprint suppression. |
-
-Inputs are combined as filters: a variant must pass the price limits, and a product must pass any handle, tag, discount, and age filters that are set. At most 100 products per source are processed in one run, as configured for the approved source.
-
-## Output and boundaries
-
-Each dataset item represents one product. Product fields are `source_id`, `handle`, `title`, `price`, `currency`, `available`, `variants`, `change_type`, `discount_amount`, `discount_pct`, `days_since_published`, `in_stock_variants_count`, `total_variants_count`, `price_delta`, and `restock_alert`.
-
-The product `price` is the lowest price among validated variants that pass the active price filters. `available` is true if any included variant is available. `variants` contains only validated variants, with `id`, `price`, `available`, `inventory_quantity`, `discount_amount`, and `discount_pct`. The endpoint may omit optional source values; the Actor does not infer product descriptions, images, ratings, competitor URLs, or stock levels that the public endpoint does not provide.
-
-`price_delta` is current selected price minus the last usable snapshot: negative means a price decrease and positive means an increase. It is `null` without a prior usable price. `restock_alert` is true only when a previous snapshot says unavailable and the current product is available. `change_type` can be `new_arrival`, `restock`, `out_of_stock`, `price_drop`, `price_increase`, or `unchanged`; with default stateful cross-run filtering it can also be `new`, `price_changed`, or `stock_changed`. Unchanged products are skipped by default.
-
-## Pay-per-event billing
-
-The Actor attempts one `item-checked` event charge for each product it emits. Products suppressed by the default change filter or by an existing `dedupStoreName` fingerprint are not emitted and do not incur an event charge. If named-store permissions are limited or history writes fail, the Actor degrades to emitting products, which can be charged again on later runs. For daily incremental competitor monitoring with a populated named store, a typical run often emits only 2–10 new products or price/availability changes; the $5 monthly Apify free usage credit is generally enough for routine checks. Actual charges depend on the configured event price and the number of emitted products.
-
-## Supported public Shopify stores
-
-| Brand | `source_id` | Public endpoint |
-| --- | --- | --- |
-| Allbirds | `demo_store_01` | `www.allbirds.com/products.json` |
-| Alo Yoga | `alo_yoga_store` | `www.aloyoga.com/products.json` |
-| Fenty Beauty | `fenty_beauty` | `fentybeauty.com/products.json` |
-| Frank Body | `frank_body` | `frankbody.com/products.json` |
-| Parachute Home | `parachute_home` | `parachutehome.com/products.json` |
-| Wildflower Cases | `wildflower_cases` | `wildflowercases.com/products.json` |
-| Concepts | `concepts` | `cncpts.com/products.json` |
-
-The Actor calls only the configured public endpoint for the selected ID, rejects non-public DNS addresses, and blocks redirects. It does not bypass login walls, CAPTCHA, or access controls. Availability of a store’s public endpoint can change independently of the Actor.
-
-## Sample output
-
-Representative redacted item using the repository’s parser fixture and previous snapshot values (the live catalog can change). The values demonstrate the exact output keys and calculated signals: price fell from $140 to $120, while availability stayed true, so no restock alert is raised.
+These selected fields come from the first row of a successful Allbirds run on December 18, 2026. That run returned 30 products.
 
 ```json
 {
   "source_id": "demo_store_01",
-  "handle": "trail-shell-jacket",
-  "title": "Trail Shell Jacket",
-  "price": 120.0,
+  "handle": "mens-wool-cruiser-waterproof-dark-grey",
+  "title": "Men's Wool Cruiser Waterproof - Dark Grey (Light Grey Sole)",
+  "price": 112,
   "currency": "USD",
-  "available": true,
-  "variants": [
-    {"id": 1001, "price": 120.0, "available": true, "inventory_quantity": 12, "discount_amount": null, "discount_pct": null},
-    {"id": 1002, "price": 125.0, "available": true, "inventory_quantity": 4, "discount_amount": null, "discount_pct": null}
-  ],
-  "change_type": "price_drop",
-  "discount_amount": null,
-  "discount_pct": null,
-  "days_since_published": null,
-  "in_stock_variants_count": 2,
-  "total_variants_count": 2,
-  "price_delta": -20.0,
-  "restock_alert": false
+  "available": false,
+  "price_delta": null,
+  "restock_alert": false,
+  "change_type": "new"
 }
 ```
+
+The price is the lowest among included variants. Availability is true when any included variant is available. Here, `price_delta: null` means the Actor had no usable prior price and `change_type: "new"` means the row was new to the available history. The complete dataset row also contains `variants`, discounts, listing age and variant counts. [Output schema](https://github.com/HeyBanana410/shopify-catalog-monitor/blob/main/docs/output-schema.md)
+
+![Apify Console dataset table showing Succeeded and the Allbirds product results](https://api.apify.com/v2/key-value-stores/SOd2nifO5RaIwaHIx/records/output-example.png?signature=1mKX11jmr077kxliwhQJO)
+
+## How to run
+
+1. Open the [Actor input in Apify Store](https://apify.com/lingfong/shopify-catalog-monitor/input) and select **Try for free**.
+2. Keep the default Allbirds source and leave the optional filters blank for a first check. The smallest valid JSON input is:
+
+   ```json
+   {"source_id":"demo_store_01"}
+   ```
+
+3. Select **Start**, then open **Output**. Use **Commercial Product Overview** for the main fields or **All fields** for nested variants. Use the run's **Export** button for JSON or CSV.
+
+![Apify Console default Input form with Allbirds selected and optional filters empty](https://api.apify.com/v2/key-value-stores/SOd2nifO5RaIwaHIx/records/input-example.png?signature=AsQ93b2jvsPeyJzr1eDG)
+
+See the [input schema](https://github.com/HeyBanana410/shopify-catalog-monitor/blob/main/docs/input-schema.md) for all fields and effective defaults.
+
+## Use cases
+
+- Compare the lowest listed prices for selected product handles on a scheduled basis.
+- Route rows with `restock_alert: true` to a merchandising workflow when a usable prior snapshot exists.
+- Export discounted products and their available variant counts to a recurring catalog report.
+
+## Coverage and limitations
+
+The configured storefronts are Allbirds, Alo Yoga, Fenty Beauty, Frank Body, Parachute Home, Wildflower Cases and Concepts. Each source is configured in USD. Regional coverage and refresh timing depend on the configured storefront and the public feed it returns.
+
+The Actor checks one response from one store each run, with no pagination and a cap of 100 qualifying products. An endpoint may omit inventory details, block requests or change its response. Changes between runs and products removed from the response can go unreported. Price and restock signals require comparable snapshots. History can be unavailable under limited storage permissions, and ordinary date rollover can produce a changed row in default history mode. [Sources and IDs](https://github.com/HeyBanana410/shopify-catalog-monitor/blob/main/docs/data-sources.md) · [Limitations and change detection](https://github.com/HeyBanana410/shopify-catalog-monitor/blob/main/docs/limitations.md)
+
+## Pricing
+
+The Store lists **$2.00 per 1,000 `item-checked` events** before tier discounts. The Actor attempts one event per emitted product row after writing it to the dataset. A zero-row run attempts zero product events. The current public configuration has no separate start event and does not pass Apify platform usage costs to the user. Check your run's charged events and current tier for the amount billed. [Store pricing](https://apify.com/lingfong/shopify-catalog-monitor/pricing) · [Billing details](https://github.com/HeyBanana410/shopify-catalog-monitor/blob/main/docs/pricing.md)
 
 ## Integrations
 
-Schedule an Apify run for each approved store, reuse its `dedupStoreName`, and route emitted Dataset items by `change_type`. Use `price_delta` for price movement alerts and `restock_alert` for restock notifications. A completed run with no items means no matching new or changed product passed the configured filters.
+**Python.** Use Python 3.11 or later, install `apify-client>=2.5,<3`, and set `APIFY_TOKEN` in your environment. The hosted Actor uses Python 3.11. From the repository root, run the first example and pass its printed `datasetId` to the second.
 
-The Actor charges the `item-checked` pay-per-event event for emitted products. Configure its price in Apify Console and check the current Store listing for the applicable rate. To run locally, install the requirements and use `python -m pytest -q` followed by `python -m main` in an Apify-compatible environment.
+```bash
+python -m pip install "apify-client>=2.5,<3"
+python examples/basic_run.py
+python examples/fetch_dataset.py DATASET_ID
+```
+
+**REST API.** With the same environment variable set, start the Actor through the API. The response includes the run ID and default dataset ID. Wait for status `SUCCEEDED` before retrieving the dataset.
+
+```bash
+curl --fail-with-body --request POST \
+  'https://api.apify.com/v2/acts/lingfong~shopify-catalog-monitor/runs' \
+  --header "Authorization: Bearer ${APIFY_TOKEN}" \
+  --header 'Content-Type: application/json' \
+  --data '{"source_id":"demo_store_01"}'
+```
+
+Use the [run status endpoint](https://docs.apify.com/api/v2/actor-run-get) and [dataset items endpoint](https://docs.apify.com/api/v2/dataset-items-get) with the same authorization header.
+
+**Schedules and alerts.** Create an Apify schedule for your chosen store, then use a successful-run webhook to retrieve the dataset and route selected rows. The illustrative Python schedule example creates an enabled daily check at 09:00 UTC when invoked. [Scheduled example](https://github.com/HeyBanana410/shopify-catalog-monitor/blob/main/examples/scheduled_monitoring.py) · [Apify schedules](https://docs.apify.com/actors/running/schedules) · [Apify webhooks](https://docs.apify.com/platform/integrations/webhooks)
+
+The repository's source code and documentation are available under the [MIT License](https://github.com/HeyBanana410/shopify-catalog-monitor/blob/main/LICENSE). Third-party catalog content remains subject to its owners' rights and applicable terms.

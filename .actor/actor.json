@@ -1,7 +1,7 @@
 {
   "actorSpecification": 1,
   "name": "approved-shopify-catalog-monitor",
-  "title": "Shopify Catalog Price & Restock Monitor",
+  "title": "Shopify Catalog Monitor",
   "version": "1.0.0",
   "buildTag": "latest",
   "input": "./input_schema.json",
@@ -10,5 +10,5 @@
     "dataset": "./dataset_schema.json"
   },
   "dockerfile": "../Dockerfile",
-  "description": "Monitor approved public Shopify catalogs by reading their public /products.json endpoint directly—without a headless browser or residential proxy. Track product, variant, price, and stock fields; calculate price_delta and restock_alert; and optionally deduplicate event fingerprints across runs with dedupStoreName."
+  "description": "Track prices, availability, restocks, and newly observed products on approved public Shopify stores. Export product and variant records from scheduled or one-off catalog checks as JSON or CSV."
 }

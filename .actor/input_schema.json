@@ -14,34 +14,28 @@
     "product_handles": {
       "title": "Product Handles (Optional)",
       "type": "array",
-      "description": "Optional exact product handles to include. Prefilled with trail-shell-jacket from demo_store_01; clear the list to scan the full available catalog.",
+      "description": "Optional exact Shopify product handles. Leave empty to include all handles returned by the source.",
       "editor": "stringList",
       "default": [],
-      "prefill": [
-        "trail-shell-jacket"
-      ]
+      "items": {
+        "type": "string"
+      }
     },
     "min_price": {
       "title": "Minimum Price",
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": "number",
       "description": "Keep variants priced at or above this amount.",
       "editor": "number",
-      "default": null,
-      "minimum": 0
+      "minimum": 0,
+      "nullable": true
     },
     "max_price": {
       "title": "Maximum Price",
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": "number",
       "description": "Keep variants priced at or below this amount.",
       "editor": "number",
-      "default": null,
-      "minimum": 0
+      "minimum": 0,
+      "nullable": true
     },
     "only_discounted": {
       "title": "Only Discounted Products",
@@ -52,13 +46,10 @@
     },
     "max_days_since_published": {
       "title": "Maximum Listing Age in Days",
-      "type": [
-        "integer",
-        "null"
-      ],
-      "description": "Keep products published within this many days. Only positive values filter results.",
+      "type": "integer",
+      "description": "Maximum UTC calendar days since publication, falling back to creation. Leave blank for no age filter. A value of 0 includes listings dated today or later.",
       "editor": "number",
-      "default": null
+      "nullable": true
     },
     "include_tags": {
       "title": "Include Product Tags",
@@ -68,15 +59,12 @@
       "default": [],
       "items": {
         "type": "string"
-      },
-      "prefill": [
-        "clearance"
-      ]
+      }
     },
     "only_emit_changes": {
       "title": "Only Emit New or Changed Products",
       "type": "boolean",
-      "description": "Emit and charge only products whose price, stock, or product data changed since the previous run.",
+      "description": "With the default history, emit only new or changed products when enabled. This option does not control an available named fingerprint store.",
       "editor": "checkbox",
       "default": true
     },
@@ -92,11 +80,11 @@
       "type": "string",
       "editor": "textfield",
       "default": "",
-      "description": "Optional named Apify Key-Value Store for cross-run product fingerprint deduplication. If unavailable or writes fail, output falls back to products without persistent fingerprint suppression."
+      "description": "Optional named Key-Value Store for cross-run fingerprints based on source, product handle, selected price, and availability. If unavailable, use the default history path. If a fingerprint write fails, emit remaining products."
     }
   },
   "required": [
     "source_id"
   ],
-  "description": "Ready-to-run example uses demo_store_01 (Allbirds), one product handle, and the clearance tag. Clear product_handles and include_tags to scan the full approved catalog without those filters. Only configured public Shopify stores are supported."
+  "description": "Choose a configured public Shopify store. Leave product handles and tags empty to check the items returned by its catalog feed."
 }
